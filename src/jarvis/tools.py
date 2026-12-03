@@ -40,6 +40,16 @@ class Tool:
         }
 
 
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Russian plural form: 1 процент, 2 процента, 5 процентов."""
+    n = abs(n)
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
 # --- System volume (Windows Core Audio via pycaw) ---------------------------
 
 def _speakers():
@@ -53,7 +63,7 @@ def set_volume(percent: int) -> str:
     dev = _speakers()
     dev.EndpointVolume.SetMute(0, None)
     dev.volume_percent = percent
-    return f"Громкость {percent} процентов."
+    return f"Громкость {percent} {plural(percent, 'процент', 'процента', 'процентов')}."
 
 
 def change_volume(delta: int) -> str:
