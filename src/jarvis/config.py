@@ -29,6 +29,10 @@ class SttConfig:
     # "auto" tries CUDA first and falls back to CPU.
     device: str = "auto"
     compute_type: str = "auto"
+    # Higher beam = more accurate, slightly slower (on GPU the difference is ~0.1 s).
+    beam_size: int = 5
+    # Extra words to bias recognition towards; command phrases are added automatically.
+    hotwords: str = "Джарвис громкость погромче потише выключи звук пауза следующий трек который час"
 
 
 @dataclass
@@ -45,7 +49,7 @@ class WakeConfig:
     # Shown in the console; must match what the model was trained on.
     phrase: str = "Джарвис"
     model: str = "models/wakeword/jarvis_ru.onnx"
-    threshold: float = 0.75
+    threshold: float = 0.6
     # End the command after this much silence once speech has started.
     silence_ms: int = 800
     # Give up if nothing is said this many seconds after the wake word.

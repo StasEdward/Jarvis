@@ -84,6 +84,7 @@ def main() -> None:
         return
 
     stt = SpeechToText(cfg.stt)
+    stt.add_hotwords([p for c in registry.commands for p in c.phrases])
     run_loop(cfg, stt, registry, tts, agent)
 
 
