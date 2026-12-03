@@ -135,7 +135,10 @@ class UtteranceCollector:
 
 
 def download_wakeword() -> None:
-    """Console entry point: download pretrained wake word models (needs internet once)."""
+    """Console entry point: download the pretrained English "hey jarvis" model.
+
+    The custom Russian model (jarvis_ru.onnx) is stored in the repository.
+    """
     from .config import load_config
 
     cfg = load_config().wake
@@ -144,7 +147,7 @@ def download_wakeword() -> None:
     req = urllib.request.Request(RELEASES_API, headers={"Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         release = json.load(resp)
-    wanted = {resolve(cfg.model).name}
+    wanted = {"hey_jarvis.onnx"}
     found = False
     for asset in release.get("assets", []):
         if asset["name"] in wanted:

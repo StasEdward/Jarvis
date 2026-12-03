@@ -19,10 +19,11 @@ from jarvis.wake import StreamingVad, UtteranceCollector, WakeWordDetector
 PHRASES = [
     ("Эй, Джарвис, открой блокнот.", True),
     ("Джарвис, открой калькулятор.", True),
-    ("Hey Jarvis, open notepad.", True),
     ("Привет, как у тебя дела сегодня?", False),
     ("Открой калькулятор, пожалуйста.", False),
     ("Жарко сегодня, правда?", False),
+    ("Дарвин написал книгу о происхождении видов.", False),
+    ("Джерри и Том опять поссорились.", False),
 ]
 
 

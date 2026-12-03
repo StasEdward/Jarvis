@@ -42,8 +42,8 @@ class TtsConfig:
 @dataclass
 class WakeConfig:
     enabled: bool = True
-    model: str = "models/wakeword/hey_jarvis.onnx"
-    threshold: float = 0.5
+    model: str = "models/wakeword/jarvis_ru.onnx"
+    threshold: float = 0.75
     # End the command after this much silence once speech has started.
     silence_ms: int = 800
     # Give up if nothing is said this many seconds after the wake word.

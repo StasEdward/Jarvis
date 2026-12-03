@@ -9,5 +9,11 @@ wheels/
 # Virtual environments
 .venv
 
-# Downloaded models
-models/
+# Downloaded models (the custom wake word model is kept)
+models/*
+!models/wakeword/
+models/wakeword/*
+!models/wakeword/jarvis_ru.onnx
+
+# Wake word training workspace (datasets, LiveKit credentials in .env.local)
+training/
