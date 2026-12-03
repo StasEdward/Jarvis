@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "faster-whisper>=1.2",
+    "livekit-wakeword>=2.1",
     "numpy>=1.26",
     "piper-tts>=1.8",
     "pynput>=1.7",
@@ -26,6 +27,7 @@ gpu = [
 [project.scripts]
 jarvis = "jarvis:main"
 jarvis-download-voice = "jarvis.tts:download_voice"
+jarvis-download-wakeword = "jarvis.wake:download_wakeword"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

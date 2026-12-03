@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-import threading
+import queue
 
 import numpy as np
 import sounddevice as sd
@@ -46,66 +46,80 @@ def list_devices() -> str:
     return str(sd.query_devices())
 
 
-class Recorder:
-    """Records audio between start() and stop() calls (push-to-talk)."""
+BLOCK_SAMPLES = 1280  # 80 ms at 16 kHz: one wake word model step
+
+
+class MicStream:
+    """Continuous microphone stream delivering mono float32 blocks at cfg.sample_rate.
+
+    Each item in `blocks` is BLOCK_SAMPLES long. Opens the best matching device and
+    falls back to the next host API if it fails.
+    """
 
     def __init__(self, cfg: AudioConfig):
         self.cfg = cfg
-        self._candidates = find_devices(cfg.input_device, "input")
-        self._frames: list[np.ndarray] = []
-        self._lock = threading.Lock()
+        self.blocks: queue.Queue[np.ndarray] = queue.Queue(maxsize=500)
         self._stream: sd.InputStream | None = None
-        self._rate = cfg.sample_rate
-        self._select(self._candidates[0])
+        self._candidates = find_devices(cfg.input_device, "input")
 
-    def _select(self, device: int | None) -> None:
-        self.device = device
+    def _describe(self, device: int | None) -> tuple[int, int]:
         info = sd.query_devices(device, "input")
-        self.channels = max(1, min(int(info["max_input_channels"]), self.cfg.channel + 1))
-        self.native_rate = int(info["default_samplerate"])
+        channels = max(1, min(int(info["max_input_channels"]), self.cfg.channel + 1))
         api = sd.query_hostapis(info["hostapi"])["name"]
         log.info(
             "Input device: %s [%s] (channels used: %d, picking channel %d)",
-            info["name"], api, self.channels, self.cfg.channel,
+            info["name"], api, channels, self.cfg.channel,
         )
-
-    def _callback(self, indata, frames, time_info, status):
-        if status:
-            log.debug("Input status: %s", status)
-        with self._lock:
-            self._frames.append(indata[:, self.cfg.channel % self.channels].copy())
+        return channels, int(info["default_samplerate"])
 
     def start(self) -> None:
-        """Open the microphone. Falls back to the next matching device on failure."""
-        with self._lock:
-            self._frames = []
         last_error: Exception | None = None
-        for device in [self.device] + [d for d in self._candidates if d != self.device]:
+        for device in self._candidates:
             try:
-                if device != self.device:
-                    self._select(device)
-                self._open()
+                self._open(device)
                 return
             except Exception as exc:  # noqa: BLE001 - try the next host API
                 log.warning("Cannot open input device %s: %s", device, exc)
                 last_error = exc
-                self._stream = None
         raise RuntimeError(f"No working input device: {last_error}")
 
-    def _open(self) -> None:
-        rate = self.cfg.sample_rate
+    def _open(self, device: int | None) -> None:
+        channels, native_rate = self._describe(device)
+        target = self.cfg.sample_rate
+        rate = target
         try:
-            sd.check_input_settings(self.device, channels=self.channels, samplerate=rate)
+            sd.check_input_settings(device, channels=channels, samplerate=target)
         except Exception:
             # Device does not support 16 kHz directly; record at native rate and resample.
-            rate = self.native_rate
-        self._rate = rate
+            rate = native_rate
+        ratio = rate / target
+        int_ratio = int(ratio) if ratio == int(ratio) else 0
+        blocksize = int(round(BLOCK_SAMPLES * ratio))
+        channel = self.cfg.channel % channels
+
+        def callback(indata, frames, time_info, status):
+            if status:
+                log.debug("Input status: %s", status)
+            mono = indata[:, channel]
+            if int_ratio > 1:
+                # Average groups of samples: cheap low-pass + decimation (e.g. 48k -> 16k).
+                block = mono[: frames - frames % int_ratio].reshape(-1, int_ratio).mean(axis=1)
+            elif rate != target:
+                block = resample(mono, rate, target)
+            else:
+                block = mono.copy()
+            try:
+                self.blocks.put_nowait(block.astype(np.float32))
+            except queue.Full:
+                pass  # Consumer is busy (e.g. transcribing); drop audio rather than block.
+
         stream = sd.InputStream(
-            device=self.device,
-            channels=self.channels,
+            device=device,
+            channels=channels,
             samplerate=rate,
+            blocksize=blocksize,
             dtype="float32",
-            callback=self._callback,
+            callback=callback,
         )
         try:
             stream.start()
@@ -113,20 +127,21 @@ class Recorder:
             stream.close()
             raise
         self._stream = stream
+        log.info("Microphone open at %d Hz (block %d samples)", rate, blocksize)
 
-    def stop(self) -> np.ndarray:
-        """Stop recording and return mono float32 audio at cfg.sample_rate."""
+    def flush(self) -> None:
+        """Drop buffered audio (e.g. after Jarvis finished speaking)."""
+        while True:
+            try:
+                self.blocks.get_nowait()
+            except queue.Empty:
+                return
+
+    def stop(self) -> None:
         if self._stream is not None:
             self._stream.stop()
             self._stream.close()
             self._stream = None
-        with self._lock:
-            audio = np.concatenate(self._frames) if self._frames else np.zeros(0, np.float32)
-        max_len = int(self.cfg.max_seconds * self._rate)
-        audio = audio[:max_len]
-        if self._rate != self.cfg.sample_rate and audio.size:
-            audio = resample(audio, self._rate, self.cfg.sample_rate)
-        return audio.astype(np.float32)
 
 
 def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
@@ -138,7 +153,16 @@ def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
     return np.interp(dst_x, src_x, audio).astype(np.float32)
 
 
-def play(audio: np.ndarray, sample_rate: int, output_device: str = "") -> None:
+def play(audio: np.ndarray, sample_rate: int, output_device: str = "", wait: bool = True) -> None:
     device = find_device(output_device, "output")
     sd.play(audio, sample_rate, device=device)
-    sd.wait()
+    if wait:
+        sd.wait()
+
+
+def beep(output_device: str = "", freq: float = 880.0, seconds: float = 0.12) -> None:
+    """Short confirmation tone played after the wake word."""
+    rate = 24000
+    t = np.arange(int(rate * seconds)) / rate
+    tone = 0.2 * np.sin(2 * np.pi * freq * t) * np.hanning(t.size)
+    play(tone.astype(np.float32), rate, output_device, wait=True)

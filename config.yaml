@@ -1,7 +1,18 @@
-# Jarvis configuration (stage 1: push-to-talk).
+# Jarvis configuration.
 
-# Hold this key to talk. Examples: f9, ctrl_r, alt_gr, scroll_lock
+# Hold this key to talk (always available, also when the wake word is on).
+# Examples: f9, ctrl_r, alt_gr, scroll_lock
 hotkey: f9
+
+wake:
+  enabled: true
+  # Download with: uv run jarvis-download-wakeword
+  model: models/wakeword/hey_jarvis.onnx
+  # 0..1. Raise if Jarvis wakes up by itself, lower if it does not hear you.
+  threshold: 0.5
+  silence_ms: 800         # silence that ends a command
+  no_speech_timeout: 5    # seconds to wait for a command after the wake word
+  beep: true              # short tone when the wake word is heard
 
 audio:
   # Part of the microphone name as shown by: uv run jarvis --list-devices

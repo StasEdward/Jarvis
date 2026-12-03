@@ -243,6 +243,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "faster-whisper" },
+    { name = "livekit-wakeword" },
     { name = "numpy" },
     { name = "piper-tts" },
     { name = "pynput" },
@@ -261,6 +262,7 @@ gpu = [
 [package.metadata]
 requires-dist = [
     { name = "faster-whisper", specifier = ">=1.2" },
+    { name = "livekit-wakeword", specifier = ">=2.1" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "nvidia-cublas-cu12", marker = "extra == 'gpu'" },
     { name = "nvidia-cudnn-cu12", marker = "extra == 'gpu'", specifier = ">=9,<10" },
@@ -271,6 +273,19 @@ requires-dist = [
     { name = "sounddevice", specifier = ">=0.5" },
 ]
 provides-extras = ["gpu"]
+
+[[package]]
+name = "livekit-wakeword"
+version = "2.1.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "onnxruntime" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/98/09/e35f9b8d6e07a1221fa9633e6e923b3004076be42a59a19f7af123f833fb/livekit_wakeword-2.1.4.tar.gz", hash = "sha256:ca62adfd0a1dc76f95f8f63aaf214b0b039ef6d63a63e48ca84161efd7a8f6df", size = 58428, upload-time = "2026-12-01T08:20:40.663Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e5/71/ca05fde656f3be893d42732a2e4d72fe2d073996ecc754b09e4d7bb8349d/livekit_wakeword-2.1.4-py3-none-any.whl", hash = "sha256:02eeeab882d60c87210f770b44f4c51845e93635b6f6e400e63eec95a979c50b", size = 68322, upload-time = "2026-12-01T08:20:39.379Z" },
+]
 
 [[package]]
 name = "numpy"

@@ -1,19 +1,20 @@
-"""Jarvis: offline desktop voice assistant (stage 1, push-to-talk)."""
+"""Jarvis: offline desktop voice assistant (wake word + push-to-talk)."""
 
 from __future__ import annotations
 
 import argparse
 import logging
-import queue
 import threading
 
+import numpy as np
 from pynput import keyboard
 
-from .audio import Recorder, list_devices
+from .audio import BLOCK_SAMPLES, MicStream, beep, list_devices
 from .commands import CommandRegistry, execute
 from .config import load_config
 from .stt import SpeechToText
 from .tts import TextToSpeech
+from .wake import StreamingVad, UtteranceCollector, WakeWordDetector
 
 log = logging.getLogger("jarvis")
 
@@ -71,37 +72,98 @@ def main() -> None:
         return
 
     stt = SpeechToText(cfg.stt)
-    recorder = Recorder(cfg.audio)
+    run_loop(cfg, stt, registry, tts)
+
+
+def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeech) -> None:
+    """Main loop: wake word or push-to-talk -> speech recognition -> command."""
+    detector = None
+    collector = None
+    if cfg.wake.enabled:
+        try:
+            detector = WakeWordDetector(cfg.wake)
+            collector = UtteranceCollector(cfg.wake, cfg.audio.max_seconds, StreamingVad())
+        except Exception as exc:  # noqa: BLE001 - fall back to push-to-talk only
+            log.error("Wake word disabled: %s", exc)
+            detector = None
+
+    mic = MicStream(cfg.audio)
+    mic.start()
+
     hotkey = parse_key(cfg.hotkey)
-    jobs: queue.Queue = queue.Queue()
-    recording = threading.Event()
+    ptt_down = threading.Event()
 
     def on_press(key):
-        if key == hotkey and not recording.is_set():
-            try:
-                recorder.start()
-            except Exception as exc:  # noqa: BLE001 - keep the hotkey listener alive
-                log.error("Microphone error: %s", exc)
-                return
-            recording.set()
-            print("Listening... (release the key to stop)")
+        if key == hotkey:
+            ptt_down.set()
 
     def on_release(key):
-        if key == hotkey and recording.is_set():
-            recording.clear()
-            jobs.put(recorder.stop())
+        if key == hotkey:
+            ptt_down.clear()
 
     listener = keyboard.Listener(on_press=on_press, on_release=on_release)
     listener.start()
-    print(f"Jarvis is ready. Hold [{cfg.hotkey.upper()}] and speak. Ctrl+C to quit.")
+
+    wake_hint = f'say "{detector.name.replace("_", " ")}" or ' if detector else ""
+    print(f"Jarvis is ready: {wake_hint}hold [{cfg.hotkey.upper()}] and speak. Ctrl+C to quit.")
+
+    ptt_chunks: list[np.ndarray] = []
+    max_ptt = int(cfg.audio.max_seconds * 16000 / BLOCK_SAMPLES)
+    listening = False  # collecting a command after the wake word
+
+    def process(audio: np.ndarray) -> None:
+        text = stt.transcribe(audio)
+        print(f"You: {text}")
+        handle_text(text, registry, tts)
+        # Ignore whatever the mic heard while we were busy (including our own voice).
+        mic.flush()
+        if detector:
+            detector.reset()
 
     try:
         while True:
-            audio = jobs.get()
-            text = stt.transcribe(audio)
-            print(f"You: {text}")
-            handle_text(text, registry, tts)
+            block = mic.blocks.get()
+
+            # Push-to-talk has priority over the wake word.
+            if ptt_down.is_set() or ptt_chunks:
+                if ptt_down.is_set() and len(ptt_chunks) < max_ptt:
+                    if not ptt_chunks:
+                        print("Listening... (release the key to stop)")
+                    ptt_chunks.append(block)
+                    continue
+                audio = np.concatenate(ptt_chunks)
+                ptt_chunks = []
+                listening = False
+                process(audio)
+                continue
+
+            if detector is None:
+                continue
+
+            if listening:
+                utterance = collector.feed(block)
+                if utterance is None:
+                    continue
+                listening = False
+                if utterance.had_speech:
+                    process(utterance.audio)
+                else:
+                    print("(no command heard)")
+                    detector.reset()
+                continue
+
+            score = detector.process(block)
+            if score >= cfg.wake.threshold:
+                log.info("Wake word detected (score %.2f)", score)
+                detector.reset()
+                if cfg.wake.beep:
+                    beep(cfg.tts.output_device)
+                mic.flush()
+                collector.reset()
+                listening = True
+                print("Listening...")
     except KeyboardInterrupt:
         print("Bye.")
     finally:
         listener.stop()
+        mic.stop()
