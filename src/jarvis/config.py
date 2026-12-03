@@ -40,8 +40,23 @@ class TtsConfig:
 
 
 @dataclass
+class WakeConfig:
+    enabled: bool = True
+    # Shown in the console; must match what the model was trained on.
+    phrase: str = "Джарвис"
+    model: str = "models/wakeword/jarvis_ru.onnx"
+    threshold: float = 0.75
+    # End the command after this much silence once speech has started.
+    silence_ms: int = 800
+    # Give up if nothing is said this many seconds after the wake word.
+    no_speech_timeout: float = 5.0
+    beep: bool = True
+
+
+@dataclass
 class Config:
     hotkey: str = "f9"
+    wake: WakeConfig = field(default_factory=WakeConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     stt: SttConfig = field(default_factory=SttConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
@@ -61,6 +76,7 @@ def load_config(path: Path | None = None) -> Config:
         raw = yaml.safe_load(fh) or {}
     return Config(
         hotkey=str(raw.get("hotkey", "f9")),
+        wake=_build(WakeConfig, raw.get("wake")),
         audio=_build(AudioConfig, raw.get("audio")),
         stt=_build(SttConfig, raw.get("stt")),
         tts=_build(TtsConfig, raw.get("tts")),

@@ -2,9 +2,9 @@
 
 Offline desktop voice assistant for Windows 11.
 
-Stage 1: hold a hotkey, speak a command in Russian, Jarvis recognizes it
-locally (faster-whisper), matches it against the commands in `config.yaml`,
-runs the action and answers by voice (Piper). No cloud services are used;
+Say the wake word (or hold a hotkey), speak a command in Russian, Jarvis
+recognizes it locally (faster-whisper), matches it against the commands in
+`config.yaml`, runs the action and answers by voice (Piper). No cloud services are used;
 internet is needed only once to download the models.
 
 ## Setup
@@ -13,6 +13,7 @@ internet is needed only once to download the models.
 uv sync                        # CPU only
 uv sync --extra gpu            # with CUDA libraries for the RTX GPU
 uv run jarvis-download-voice   # download the Piper voice (once)
+uv run jarvis-download-wakeword  # optional: English "hey jarvis" model
 uv run jarvis --list-devices   # check that the ReSpeaker is visible
 ```
 
@@ -22,8 +23,42 @@ first run and is cached afterwards.
 ## Run
 
 ```powershell
-uv run jarvis                          # hold F9 and speak
+uv run jarvis                          # say "Джарвис, ..." or hold F9 and speak
 uv run jarvis --text "открой блокнот"  # test a command without the microphone
+```
+
+Wake word: a custom Russian "Джарвис" model (`models/wakeword/jarvis_ru.onnx`)
+trained with [livekit-wakeword](https://github.com/livekit/livekit-wakeword) on
+1650 synthetic clips from 95 Russian voices. It runs fully offline. Say it with
+the command in one phrase: "Джарвис, открой блокнот". If it wakes up by itself,
+raise `wake.threshold`; if it does not hear you, lower it.
+
+Evaluation on the held-out set (500 wake words, 1 h of negatives):
+
+| threshold | recall | false alarms / hour |
+|-----------|--------|---------------------|
+| 0.50      | 93%    | 4.0                 |
+| 0.64      | 90%    | 1.0                 |
+| 0.75      | 88%    | 0                   |
+
+### Retraining the wake word
+
+Needs a CUDA GPU and a LiveKit Cloud project (speech synthesis for the training
+data happens in the cloud, once):
+
+```powershell
+uv tool install --python 3.13 --torch-backend cu128 "livekit-wakeword[train]"
+lk cloud auth
+mkdir training; cd training; lk app env -w   # writes .env.local (git-ignored)
+# load .env.local into the environment, then:
+livekit-wakeword setup --wakeword "Джарвис" --language ru --eval --hard-negative "Дарвин" --hard-negative "жарко" --hard-negative "Джерри" --hard-negative "Джаспер"
+livekit-wakeword train --wakeword "Джарвис" --type standard --out models
+```
+
+Check the wake word pipeline without a microphone:
+
+```powershell
+uv run python tools/wake_selftest.py
 ```
 
 ## Adding commands
@@ -43,7 +78,7 @@ There is intentionally no action that runs arbitrary shell commands.
 
 ## Roadmap
 
-1. Push-to-talk, rule-based commands, voice reply (this stage)
-2. Wake word "Джарвис"
+1. Push-to-talk, rule-based commands, voice reply (done)
+2. Wake word "Джарвис" (done)
 3. Local LLM with a whitelist of tools for free-form requests
 4. Optional satellites (Raspberry Pi / ESP32)

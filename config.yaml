@@ -1,7 +1,22 @@
-# Jarvis configuration (stage 1: push-to-talk).
+# Jarvis configuration.
 
-# Hold this key to talk. Examples: f9, ctrl_r, alt_gr, scroll_lock
+# Hold this key to talk (always available, also when the wake word is on).
+# Examples: f9, ctrl_r, alt_gr, scroll_lock
 hotkey: f9
+
+wake:
+  enabled: true
+  phrase: "Джарвис"       # display only; the model decides what it reacts to
+  # Custom Russian "Джарвис" model (trained with livekit-wakeword, kept in git).
+  # Pretrained English alternative: models/wakeword/hey_jarvis.onnx
+  # (uv run jarvis-download-wakeword).
+  model: models/wakeword/jarvis_ru.onnx
+  # 0..1. Raise if Jarvis wakes up by itself, lower if it does not hear you.
+  # 0.75: ~88% recall, 0 false alarms in 1 h of speech/noise (livekit-wakeword eval).
+  threshold: 0.75
+  silence_ms: 800         # silence that ends a command
+  no_speech_timeout: 5    # seconds to wait for a command after the wake word
+  beep: true              # short tone when the wake word is heard
 
 audio:
   # Part of the microphone name as shown by: uv run jarvis --list-devices
