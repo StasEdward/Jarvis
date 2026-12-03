@@ -1,0 +1,69 @@
+"""Configuration loading for Jarvis."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG = PROJECT_ROOT / "config.yaml"
+
+
+@dataclass
+class AudioConfig:
+    # Substring of the input device name; empty string means the system default.
+    input_device: str = "reSpeaker"
+    # Channel to use from a multi-channel device (XVF3800 6ch firmware: 1 = ASR beam).
+    channel: int = 0
+    sample_rate: int = 16000
+    max_seconds: float = 15.0
+
+
+@dataclass
+class SttConfig:
+    model: str = "large-v3-turbo"
+    language: str = "ru"
+    # "auto" tries CUDA first and falls back to CPU.
+    device: str = "auto"
+    compute_type: str = "auto"
+
+
+@dataclass
+class TtsConfig:
+    enabled: bool = True
+    voice: str = "ru_RU-irina-medium"
+    voices_dir: str = "models/piper"
+    output_device: str = ""
+
+
+@dataclass
+class Config:
+    hotkey: str = "f9"
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    stt: SttConfig = field(default_factory=SttConfig)
+    tts: TtsConfig = field(default_factory=TtsConfig)
+    match_threshold: int = 80
+    commands: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _build(cls: type, data: dict[str, Any] | None):
+    data = data or {}
+    known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+    return cls(**known)
+
+
+def load_config(path: Path | None = None) -> Config:
+    path = path or DEFAULT_CONFIG
+    with open(path, encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh) or {}
+    return Config(
+        hotkey=str(raw.get("hotkey", "f9")),
+        audio=_build(AudioConfig, raw.get("audio")),
+        stt=_build(SttConfig, raw.get("stt")),
+        tts=_build(TtsConfig, raw.get("tts")),
+        match_threshold=int(raw.get("match_threshold", 80)),
+        commands=list(raw.get("commands") or []),
+    )

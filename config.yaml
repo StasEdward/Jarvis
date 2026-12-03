@@ -1,0 +1,55 @@
+# Jarvis configuration (stage 1: push-to-talk).
+
+# Hold this key to talk. Examples: f9, ctrl_r, alt_gr, scroll_lock
+hotkey: f9
+
+audio:
+  # Part of the microphone name as shown by: uv run jarvis --list-devices
+  input_device: "reSpeaker"
+  # XVF3800 2-channel output: try 0 first; 6ch firmware: 1 is the ASR beam.
+  channel: 0
+  sample_rate: 16000
+  max_seconds: 15
+
+stt:
+  # faster-whisper model: large-v3-turbo (best), small, medium
+  model: large-v3-turbo
+  language: ru
+  device: auto        # auto | cuda | cpu
+  compute_type: auto
+
+tts:
+  enabled: true
+  voice: ru_RU-irina-medium   # also: ru_RU-denis-medium, ru_RU-dmitri-medium, ru_RU-ruslan-medium
+  voices_dir: models/piper
+  output_device: ""           # empty = system default speakers
+
+# 0-100: how close the recognized text must be to a phrase.
+match_threshold: 80
+
+# Allowed actions: launch (program), open (file/folder/app via Windows), url, say.
+commands:
+  - name: notepad
+    phrases: ["открой блокнот", "запусти блокнот"]
+    action: {type: launch, path: "notepad.exe"}
+    reply: "Открываю блокнот."
+
+  - name: calculator
+    phrases: ["открой калькулятор", "запусти калькулятор"]
+    action: {type: launch, path: "calc.exe"}
+    reply: "Открываю калькулятор."
+
+  - name: explorer
+    phrases: ["открой проводник", "открой папку загрузки", "покажи загрузки"]
+    action: {type: open, target: "%USERPROFILE%\\Downloads"}
+    reply: "Открываю загрузки."
+
+  - name: youtube
+    phrases: ["открой ютуб", "запусти ютуб"]
+    action: {type: url, url: "https://www.youtube.com"}
+    reply: "Открываю ютуб."
+
+  - name: hello
+    phrases: ["привет джарвис", "ты тут", "джарвис ты здесь"]
+    action: {type: say}
+    reply: "Да, я здесь."

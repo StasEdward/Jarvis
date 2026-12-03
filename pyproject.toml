@@ -1,0 +1,36 @@
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "Offline desktop voice assistant for Windows"
+authors = [
+    { name = "Edward Stas", email = "stasev@gmail.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "faster-whisper>=1.2",
+    "numpy>=1.26",
+    "piper-tts>=1.8",
+    "pynput>=1.7",
+    "pyyaml>=6.0",
+    "rapidfuzz>=3.9",
+    "sounddevice>=0.5",
+]
+
+[project.optional-dependencies]
+# CUDA 12 runtime libraries for GPU speech recognition.
+gpu = [
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12>=9,<10",
+]
+
+[project.scripts]
+jarvis = "jarvis:main"
+jarvis-download-voice = "jarvis.tts:download_voice"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Resolve only versions that ship Windows wheels (some nvidia-* releases are Linux-only).
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
