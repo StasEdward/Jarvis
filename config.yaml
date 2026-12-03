@@ -54,18 +54,21 @@ llm:
   memory_seconds: 120       # follow-up questions are understood within this window
 
 # 0-100: how close the recognized text must be to a phrase.
-match_threshold: 80
+match_threshold: 75
 
 # Allowed actions: launch (program), open (file/folder/app via Windows), url, say.
+# Optional "process" (e.g. Notepad.exe) allows closing the app by voice.
 commands:
   - name: notepad
     phrases: ["открой блокнот", "запусти блокнот"]
     action: {type: launch, path: "notepad.exe"}
+    process: "Notepad.exe"        # lets the LLM close it ("закрой блокнот")
     reply: "Открываю блокнот."
 
   - name: calculator
     phrases: ["открой калькулятор", "запусти калькулятор"]
     action: {type: launch, path: "calc.exe"}
+    process: "CalculatorApp.exe"
     reply: "Открываю калькулятор."
 
   - name: explorer
@@ -73,12 +76,17 @@ commands:
     action: {type: open, target: "%USERPROFILE%\\Downloads"}
     reply: "Открываю загрузки."
 
+  - name: browser
+    phrases: ["открой браузер", "запусти браузер"]
+    action: {type: url, url: "https://www.google.com"}
+    reply: "Открываю браузер."
+
   - name: youtube
     phrases: ["открой ютуб", "запусти ютуб"]
     action: {type: url, url: "https://www.youtube.com"}
     reply: "Открываю ютуб."
 
   - name: hello
-    phrases: ["привет джарвис", "ты тут", "джарвис ты здесь"]
+    phrases: ["привет", "ты тут", "ты здесь"]
     action: {type: say}
     reply: "Да, я здесь."

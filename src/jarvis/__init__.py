@@ -10,7 +10,7 @@ import numpy as np
 from pynput import keyboard
 
 from .audio import BLOCK_SAMPLES, MicStream, beep, list_devices
-from .commands import CommandRegistry, execute, normalize
+from .commands import CommandRegistry, execute, normalize, strip_wake_phrase
 from .config import load_config
 from .llm import LocalAgent
 from .stt import SpeechToText
@@ -130,14 +130,22 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
     listening = False  # collecting a command after the wake word
     peak = 0.0  # highest wake score in the current burst (for near-miss logging)
 
-    def process(audio: np.ndarray) -> None:
-        text = stt.transcribe(audio)
-        print(f"You: {text}")
-        handle_text(text, registry, tts, agent)
+    def process(audio: np.ndarray) -> bool:
+        """Transcribe and handle a command. Returns True if Jarvis should keep listening."""
+        raw = stt.transcribe(audio)
+        text = strip_wake_phrase(raw, cfg.wake.phrase)
+        print(f"You: {raw}")
+        keep_listening = bool(raw) and not text
+        if keep_listening:
+            # Only the wake word was heard ("Джарвис" ... pause): ask for the command.
+            tts.say("Слушаю.")
+        else:
+            handle_text(text, registry, tts, agent)
         # Ignore whatever the mic heard while we were busy (including our own voice).
         mic.flush()
         if detector:
             detector.reset()
+        return keep_listening
 
     try:
         while True:
@@ -165,7 +173,10 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
                     continue
                 listening = False
                 if utterance.had_speech:
-                    process(utterance.audio)
+                    if process(utterance.audio) and collector is not None:
+                        collector.reset()
+                        listening = True
+                        print("Listening...")
                 else:
                     print("(no command heard)")
                     detector.reset()

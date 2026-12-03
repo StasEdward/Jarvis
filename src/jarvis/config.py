@@ -79,7 +79,7 @@ class Config:
     stt: SttConfig = field(default_factory=SttConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
-    match_threshold: int = 80
+    match_threshold: int = 75
     commands: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -100,6 +100,6 @@ def load_config(path: Path | None = None) -> Config:
         stt=_build(SttConfig, raw.get("stt")),
         tts=_build(TtsConfig, raw.get("tts")),
         llm=_build(LlmConfig, raw.get("llm")),
-        match_threshold=int(raw.get("match_threshold", 80)),
+        match_threshold=int(raw.get("match_threshold", 75)),
         commands=list(raw.get("commands") or []),
     )

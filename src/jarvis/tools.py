@@ -77,6 +77,25 @@ def mute(on: bool = True) -> str:
     return "Звук выключен." if on else "Звук включён."
 
 
+# --- Closing applications -------------------------------------------------------
+
+def close_process(process: str) -> bool:
+    """Ask the application to close (like clicking X), so it can offer to save work.
+
+    taskkill without /F sends WM_CLOSE; nothing is force-killed.
+    """
+    import subprocess
+
+    result = subprocess.run(
+        ["taskkill", "/IM", process],
+        capture_output=True,
+        text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    log.info("taskkill /IM %s -> %s %s", process, result.returncode, result.stdout.strip() or result.stderr.strip())
+    return result.returncode == 0
+
+
 # --- Media keys ---------------------------------------------------------------
 
 def media(action: str) -> str:
@@ -118,7 +137,21 @@ def build_tools(registry: CommandRegistry) -> dict[str, Tool]:
         cmd = by_name[name]
         return execute(cmd) or "Готово."
 
+    closable = {c.name: c.process for c in registry.commands if c.process}
+
+    def close_app(name: str) -> str:
+        if close_process(closable[name]):
+            return "Закрываю."
+        return "Эта программа сейчас не запущена."
+
     tools = [
+        Tool(
+            "close_app",
+            "Close (politely, like clicking X) one of these applications: " + ", ".join(closable),
+            {"type": "object", "properties": {"name": {"type": "string", "enum": list(closable)}},
+             "required": ["name"]},
+            close_app,
+        ),
         Tool(
             "run_command",
             f"Run one of the user's configured commands. Available: {described}",
@@ -157,8 +190,10 @@ def build_tools(registry: CommandRegistry) -> dict[str, Tool]:
         Tool("get_time", "Get the current local time.", {"type": "object", "properties": {}}, get_time),
         Tool("get_date", "Get today's date and weekday.", {"type": "object", "properties": {}}, get_date),
     ]
+    if not closable:
+        tools = [t for t in tools if t.name != "close_app"]
     if not names:
-        tools = tools[1:]
+        tools = [t for t in tools if t.name != "run_command"]
     return {t.name: t for t in tools}
 
 
