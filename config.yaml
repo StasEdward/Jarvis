@@ -6,6 +6,7 @@ hotkey: f9
 
 wake:
   enabled: true
+  phrase: "Джарвис"       # display only; the model decides what it reacts to
   # Custom Russian "Джарвис" model (trained with livekit-wakeword, kept in git).
   # Pretrained English alternative: models/wakeword/hey_jarvis.onnx
   # (uv run jarvis-download-wakeword).

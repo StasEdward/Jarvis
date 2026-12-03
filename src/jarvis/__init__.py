@@ -104,12 +104,18 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
     listener = keyboard.Listener(on_press=on_press, on_release=on_release)
     listener.start()
 
-    wake_hint = f'say "{detector.name.replace("_", " ")}" or ' if detector else ""
-    print(f"Jarvis is ready: {wake_hint}hold [{cfg.hotkey.upper()}] and speak. Ctrl+C to quit.")
+    if detector:
+        print(
+            f'Jarvis is listening: say "{cfg.wake.phrase}, <command>" '
+            f"(or hold [{cfg.hotkey.upper()}] and speak). Ctrl+C to quit."
+        )
+    else:
+        print(f"Jarvis is ready: hold [{cfg.hotkey.upper()}] and speak. Ctrl+C to quit.")
 
     ptt_chunks: list[np.ndarray] = []
     max_ptt = int(cfg.audio.max_seconds * 16000 / BLOCK_SAMPLES)
     listening = False  # collecting a command after the wake word
+    peak = 0.0  # highest wake score in the current burst (for near-miss logging)
 
     def process(audio: np.ndarray) -> None:
         text = stt.transcribe(audio)
@@ -153,7 +159,15 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
                 continue
 
             score = detector.process(block)
+            if score > peak:
+                peak = score
+            elif peak >= 0.2 and score < 0.05:
+                # Report the peak of each near miss so the threshold can be tuned.
+                if peak < cfg.wake.threshold:
+                    log.info("Wake word near miss (peak %.2f < threshold %.2f)", peak, cfg.wake.threshold)
+                peak = 0.0
             if score >= cfg.wake.threshold:
+                peak = 0.0
                 log.info("Wake word detected (score %.2f)", score)
                 detector.reset()
                 if cfg.wake.beep:

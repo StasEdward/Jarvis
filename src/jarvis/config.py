@@ -42,6 +42,8 @@ class TtsConfig:
 @dataclass
 class WakeConfig:
     enabled: bool = True
+    # Shown in the console; must match what the model was trained on.
+    phrase: str = "Джарвис"
     model: str = "models/wakeword/jarvis_ru.onnx"
     threshold: float = 0.75
     # End the command after this much silence once speech has started.
