@@ -17,10 +17,18 @@ from rapidfuzz import fuzz
 
 from jarvis.commands import normalize
 from jarvis.config import load_config
-from jarvis.phrases import cacheable_phrases
+import re
+
+from jarvis.phrases import cacheable_phrases, number_words
 from jarvis.stt import SpeechToText
 from jarvis.tts import decode_wav, _resolve
 from jarvis.audio import resample
+
+
+def canonical(text: str) -> str:
+    """Spell digits as words and ignore gender, so "0 часов 21 минута" equals "ноль часов двадцать одна минута"."""
+    text = re.sub(r"\d+", lambda m: number_words(int(m.group())) if int(m.group()) <= 100 else m.group(), normalize(text))
+    return re.sub(r"\bодна\b", "один", re.sub(r"\bдве\b", "два", text))
 
 
 def main() -> None:
@@ -39,8 +47,8 @@ def main() -> None:
     bad = []
     for i, (shown, name) in enumerate(index.items(), 1):
         audio, rate = decode_wav(str(voice_dir / name))
-        heard = normalize(stt.transcribe(resample(audio, rate, 16000)))
-        score = max(fuzz.ratio(heard, normalize(shown)), fuzz.ratio(heard, normalize(spoken.get(shown, shown))))
+        heard = canonical(stt.transcribe(resample(audio, rate, 16000)))
+        score = fuzz.ratio(heard, canonical(spoken.get(shown, shown)))
         if score < args.threshold:
             bad.append(shown)
             print(f"BAD {score:3.0f}  {shown!r}  heard {heard!r}")

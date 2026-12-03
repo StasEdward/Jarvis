@@ -40,7 +40,7 @@ stt:
 tts:
   enabled: true
   # Main voice: Qwen3-TTS "butler". Fixed phrases are pre-rendered (instant),
-  # other text goes to a local Qwen3-TTS server (same voice, 1-5 s per sentence).
+  # other text goes to a local Qwen3-TTS server (same voice, ~4 s per short sentence).
   cache: models/voice-cache/butler     # build: tools/build_voice_cache.py
   qwen_server: true                    # started automatically from qwen_python
   qwen_url: http://127.0.0.1:5002

@@ -2,7 +2,7 @@
 
 Order for every sentence:
   1. the voice cache (models/voice-cache/<voice>/index.json) - instant;
-  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, 1-5 s;
+  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, ~4 s per short sentence;
   3. Piper - instant, different voice; used while the server is starting or down.
 """
 
@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -160,10 +161,12 @@ class TextToSpeech:
         print(f"Jarvis: {text}")
         if not self.cfg.enabled:
             return
-        for sentence in split_sentences(text):
-            result = self.render(sentence)
-            if result is not None:
-                play(result[0], result[1], self.cfg.output_device)
+        # One worker renders the sentences in order while the previous one is playing.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for future in [pool.submit(self.render, s) for s in split_sentences(text)]:
+                result = future.result()
+                if result is not None:
+                    play(result[0], result[1], self.cfg.output_device)
 
 
 def download_voice() -> None:
