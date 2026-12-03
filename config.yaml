@@ -39,6 +39,16 @@ tts:
   voices_dir: models/piper
   output_device: ""           # empty = system default speakers
 
+llm:
+  # Local LLM via Ollama for requests the rules below do not cover
+  # ("сделай погромче", "который час", "поставь громкость 30").
+  enabled: true
+  model: qwen3.5:9b         # ollama pull qwen3.5:9b
+  url: http://127.0.0.1:11434
+  keep_alive: 30m           # how long the model stays in VRAM after the last request
+  temperature: 0.2
+  memory_seconds: 120       # follow-up questions are understood within this window
+
 # 0-100: how close the recognized text must be to a phrase.
 match_threshold: 80
 

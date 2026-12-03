@@ -1,0 +1,161 @@
+"""Whitelisted actions the LLM may call.
+
+Every tool is a plain Python function with a JSON schema. There is deliberately
+no tool that runs arbitrary shell commands, deletes files or shuts the PC down.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from .commands import CommandRegistry, execute
+
+log = logging.getLogger(__name__)
+
+MONTHS = [
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+]
+WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    func: Callable[..., str]
+
+    def schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+
+# --- System volume (Windows Core Audio via pycaw) ---------------------------
+
+def _speakers():
+    from pycaw.pycaw import AudioUtilities
+
+    return AudioUtilities.GetSpeakers()
+
+
+def set_volume(percent: int) -> str:
+    percent = max(0, min(100, int(percent)))
+    dev = _speakers()
+    dev.EndpointVolume.SetMute(0, None)
+    dev.volume_percent = percent
+    return f"Громкость {percent} процентов."
+
+
+def change_volume(delta: int) -> str:
+    dev = _speakers()
+    current = round(dev.volume_percent)
+    return set_volume(current + int(delta))
+
+
+def mute(on: bool = True) -> str:
+    _speakers().EndpointVolume.SetMute(1 if on else 0, None)
+    return "Звук выключен." if on else "Звук включён."
+
+
+# --- Media keys ---------------------------------------------------------------
+
+def media(action: str) -> str:
+    from pynput.keyboard import Controller, Key
+
+    keys = {
+        "play_pause": Key.media_play_pause,
+        "next": Key.media_next,
+        "previous": Key.media_previous,
+    }
+    key = keys[action]
+    kb = Controller()
+    kb.press(key)
+    kb.release(key)
+    return "Готово."
+
+
+# --- Time and date --------------------------------------------------------------
+
+def get_time() -> str:
+    now = dt.datetime.now()
+    return f"Сейчас {now.hour}:{now.minute:02d}."
+
+
+def get_date() -> str:
+    now = dt.datetime.now()
+    return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]} {now.year} года."
+
+
+# --- Registry -------------------------------------------------------------------
+
+def build_tools(registry: CommandRegistry) -> dict[str, Tool]:
+    """Create the tool set; configured commands are exposed through run_command."""
+    names = [c.name for c in registry.commands]
+    described = "; ".join(f"{c.name}: {c.phrases[0]}" for c in registry.commands)
+    by_name = {c.name: c for c in registry.commands}
+
+    def run_command(name: str) -> str:
+        cmd = by_name[name]
+        return execute(cmd) or "Готово."
+
+    tools = [
+        Tool(
+            "run_command",
+            f"Run one of the user's configured commands. Available: {described}",
+            {"type": "object", "properties": {"name": {"type": "string", "enum": names}},
+             "required": ["name"]},
+            run_command,
+        ),
+        Tool(
+            "set_volume",
+            "Set the system volume to an absolute level in percent (0-100).",
+            {"type": "object", "properties": {"percent": {"type": "integer", "minimum": 0, "maximum": 100}},
+             "required": ["percent"]},
+            set_volume,
+        ),
+        Tool(
+            "change_volume",
+            "Make the system louder (positive delta) or quieter (negative delta), in percent points. "
+            "Use 10 for a plain 'louder' and -10 for 'quieter'.",
+            {"type": "object", "properties": {"delta": {"type": "integer", "minimum": -100, "maximum": 100}},
+             "required": ["delta"]},
+            change_volume,
+        ),
+        Tool(
+            "mute",
+            "Mute (on=true) or unmute (on=false) the system sound.",
+            {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
+            mute,
+        ),
+        Tool(
+            "media",
+            "Control the current media player: play/pause, next or previous track.",
+            {"type": "object", "properties": {"action": {"type": "string", "enum": ["play_pause", "next", "previous"]}},
+             "required": ["action"]},
+            media,
+        ),
+        Tool("get_time", "Get the current local time.", {"type": "object", "properties": {}}, get_time),
+        Tool("get_date", "Get today's date and weekday.", {"type": "object", "properties": {}}, get_date),
+    ]
+    if not names:
+        tools = tools[1:]
+    return {t.name: t for t in tools}
+
+
+def call_tool(tools: dict[str, Tool], name: str, arguments: dict[str, Any] | None) -> str:
+    tool = tools.get(name)
+    if tool is None:
+        log.warning("LLM asked for unknown tool %r", name)
+        return "Такой команды у меня нет."
+    log.info("Tool call: %s(%s)", name, arguments or {})
+    return tool.func(**(arguments or {}))

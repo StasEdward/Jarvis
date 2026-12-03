@@ -54,12 +54,27 @@ class WakeConfig:
 
 
 @dataclass
+class LlmConfig:
+    enabled: bool = True
+    model: str = "qwen3.5:9b"
+    url: str = "http://127.0.0.1:11434"
+    # How long Ollama keeps the model in VRAM after the last request.
+    keep_alive: str = "30m"
+    temperature: float = 0.2
+    # Forget the conversation after this many seconds of silence.
+    memory_seconds: int = 120
+    max_history: int = 8
+    timeout: float = 60.0
+
+
+@dataclass
 class Config:
     hotkey: str = "f9"
     wake: WakeConfig = field(default_factory=WakeConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     stt: SttConfig = field(default_factory=SttConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
+    llm: LlmConfig = field(default_factory=LlmConfig)
     match_threshold: int = 80
     commands: list[dict[str, Any]] = field(default_factory=list)
 
@@ -80,6 +95,7 @@ def load_config(path: Path | None = None) -> Config:
         audio=_build(AudioConfig, raw.get("audio")),
         stt=_build(SttConfig, raw.get("stt")),
         tts=_build(TtsConfig, raw.get("tts")),
+        llm=_build(LlmConfig, raw.get("llm")),
         match_threshold=int(raw.get("match_threshold", 80)),
         commands=list(raw.get("commands") or []),
     )

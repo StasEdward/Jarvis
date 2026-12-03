@@ -10,9 +10,11 @@ import numpy as np
 from pynput import keyboard
 
 from .audio import BLOCK_SAMPLES, MicStream, beep, list_devices
-from .commands import CommandRegistry, execute
+from .commands import CommandRegistry, execute, normalize
 from .config import load_config
+from .llm import LocalAgent
 from .stt import SpeechToText
+from .tools import build_tools
 from .tts import TextToSpeech
 from .wake import StreamingVad, UtteranceCollector, WakeWordDetector
 
@@ -29,22 +31,28 @@ def parse_key(name: str):
     raise ValueError(f"Unsupported hotkey: {name!r}")
 
 
-def handle_text(text: str, registry: CommandRegistry, tts: TextToSpeech) -> None:
+def handle_text(text: str, registry: CommandRegistry, tts: TextToSpeech, agent=None) -> None:
     if not text:
         tts.say("Не расслышал.")
         return
     match = registry.match(text)
-    if match is None:
-        tts.say("Не знаю такой команды.")
+    # A long request with a rule phrase inside ("open notepad and set volume to 30")
+    # is better understood by the LLM than by the rule.
+    extra_words = len(normalize(text).split()) - len(match.phrase.split()) if match else 0
+    if match is not None and (agent is None or extra_words <= 3):
+        try:
+            reply = execute(match.command)
+        except Exception as exc:  # noqa: BLE001 - report any action failure by voice
+            log.exception("Command %s failed", match.command.name)
+            tts.say("Не получилось выполнить команду.")
+            print(f"Error: {exc}")
+            return
+        tts.say(reply or "Готово.")
         return
-    try:
-        reply = execute(match.command)
-    except Exception as exc:  # noqa: BLE001 - report any action failure by voice
-        log.exception("Command %s failed", match.command.name)
-        tts.say("Не получилось выполнить команду.")
-        print(f"Error: {exc}")
+    if agent is not None:
+        tts.say(agent.ask(text))
         return
-    tts.say(reply or "Готово.")
+    tts.say("Не знаю такой команды.")
 
 
 def main() -> None:
@@ -66,16 +74,20 @@ def main() -> None:
     cfg = load_config()
     registry = CommandRegistry(cfg.commands, cfg.match_threshold)
     tts = TextToSpeech(cfg.tts)
+    agent = None
+    if cfg.llm.enabled:
+        agent = LocalAgent(cfg.llm, build_tools(registry))
+        agent.preload()
 
     if args.text:
-        handle_text(args.text, registry, tts)
+        handle_text(args.text, registry, tts, agent)
         return
 
     stt = SpeechToText(cfg.stt)
-    run_loop(cfg, stt, registry, tts)
+    run_loop(cfg, stt, registry, tts, agent)
 
 
-def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeech) -> None:
+def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeech, agent=None) -> None:
     """Main loop: wake word or push-to-talk -> speech recognition -> command."""
     detector = None
     collector = None
@@ -120,7 +132,7 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
     def process(audio: np.ndarray) -> None:
         text = stt.transcribe(audio)
         print(f"You: {text}")
-        handle_text(text, registry, tts)
+        handle_text(text, registry, tts, agent)
         # Ignore whatever the mic heard while we were busy (including our own voice).
         mic.flush()
         if detector:

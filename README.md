@@ -61,6 +61,24 @@ Check the wake word pipeline without a microphone:
 uv run python tools/wake_selftest.py
 ```
 
+## Local LLM (free-form requests)
+
+Requests that no rule in `config.yaml` matches go to a local LLM through
+[Ollama](https://ollama.com) (default model `qwen3.5:9b`, about 6.6 GB of VRAM).
+The model can only call whitelisted tools: the configured commands, system
+volume (set / louder / quieter / mute), media keys (play/pause, next, previous),
+time and date. Anything else it answers in words or declines. Follow-up
+requests ("а теперь ещё тише") are understood for 2 minutes.
+
+```powershell
+winget install Ollama.Ollama
+ollama pull qwen3.5:9b
+uv run python tools/llm_selftest.py   # which tool the model picks, nothing is executed
+```
+
+Set `llm.enabled: false` to run with rules only. If Ollama is not running,
+Jarvis says so and the rules keep working.
+
 ## Adding commands
 
 Edit `config.yaml`. Allowed action types:
@@ -80,5 +98,5 @@ There is intentionally no action that runs arbitrary shell commands.
 
 1. Push-to-talk, rule-based commands, voice reply (done)
 2. Wake word "Джарвис" (done)
-3. Local LLM with a whitelist of tools for free-form requests
+3. Local LLM with a whitelist of tools for free-form requests (done)
 4. Optional satellites (Raspberry Pi / ESP32)
