@@ -17,3 +17,6 @@ models/wakeword/*
 
 # Wake word training workspace (datasets, LiveKit credentials in .env.local)
 training/
+
+# Qwen3-TTS server log
+qwen_tts_server.log

@@ -79,6 +79,34 @@ uv run python tools/llm_selftest.py   # which tool the model picks, nothing is e
 Set `llm.enabled: false` to run with rules only. If Ollama is not running,
 Jarvis says so and the rules keep working.
 
+## Voice (Qwen3-TTS)
+
+Jarvis speaks with a "butler" voice designed with
+[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) (Apache 2.0). On Windows the
+model is slower than real time (about 1.5 s per second of speech on an RTX
+5080), so:
+
+- every fixed phrase (command replies, volume 0-100, every clock time) is
+  rendered once into `models/voice-cache/butler` and plays instantly;
+- other text (LLM answers, the date) goes to a local Qwen3-TTS server that
+  Jarvis starts in the background (`tools/qwen_tts_server.py`, ~4 GB VRAM,
+  1-5 s per sentence);
+- Piper is the fallback while the server is loading or if it is down.
+
+Qwen3-TTS needs torch, so it lives in its own environment:
+
+```powershell
+uv venv --python 3.12 training\qwen-tts
+uv pip install --python training\qwen-tts\Scripts\python.exe qwen-tts soundfile
+uv pip install --python training\qwen-tts\Scripts\python.exe --reinstall-package torch --reinstall-package torchaudio torch torchaudio --torch-backend cu128
+# first run picks the reference clip of the voice, later runs only add missing phrases (~25 min for all)
+training\qwen-tts\Scripts\python.exe tools\build_voice_cache.py --reference training\voice-samples\qwen\qwen_butler.wav
+uv run --no-sync python tools/check_voice_cache.py --fix   # Whisper check of every clip
+```
+
+After adding a command with a new `reply`, run `build_voice_cache.py` again.
+Set `tts.qwen_server: false` to use only the cache plus Piper.
+
 ## Adding commands
 
 Edit `config.yaml`. Allowed action types:
@@ -99,4 +127,5 @@ There is intentionally no action that runs arbitrary shell commands.
 1. Push-to-talk, rule-based commands, voice reply (done)
 2. Wake word "Джарвис" (done)
 3. Local LLM with a whitelist of tools for free-form requests (done)
-4. Optional satellites (Raspberry Pi / ESP32)
+4. Natural voice: Qwen3-TTS with a pre-rendered phrase cache (done)
+5. Optional satellites (Raspberry Pi / ESP32)
