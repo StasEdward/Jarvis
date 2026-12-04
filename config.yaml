@@ -72,6 +72,11 @@ match_threshold: 75
 weather_city: "Netanya"
 
 # Started by "включи музыку" when no player is open (any app that shows in the Windows media flyout).
+# Memory (memory.db): the journal of conversations is kept this many days, notes until you say "забудь".
+memory_days: 90
+# Search memory by meaning, not only by words (ollama pull qwen3-embedding:0.6b; runs on the CPU, ~50 ms). Empty = off.
+memory_embed_model: "qwen3-embedding:0.6b"
+
 music_app: "%LOCALAPPDATA%\\Programs\\YandexMusic\\Яндекс Музыка.exe"
 
 # Allowed actions: launch (program), open (file/folder/app via Windows), url, say.

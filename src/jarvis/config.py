@@ -93,6 +93,10 @@ class Config:
     weather_city: str = ""
     # App started by "включи музыку" when no player is open.
     music_app: str = ""
+    # Keep the conversation journal this many days (notes are kept until forgotten).
+    memory_days: int = 90
+    # Ollama embedding model for search by meaning (runs on the CPU); empty = search by words only.
+    memory_embed_model: str = "qwen3-embedding:0.6b"
     commands: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -116,5 +120,7 @@ def load_config(path: Path | None = None) -> Config:
         match_threshold=int(raw.get("match_threshold", 75)),
         weather_city=str(raw.get("weather_city") or ""),
         music_app=str(raw.get("music_app") or ""),
+        memory_days=int(raw.get("memory_days", 90)),
+        memory_embed_model=str(raw.get("memory_embed_model", "qwen3-embedding:0.6b") or ""),
         commands=list(raw.get("commands") or []),
     )

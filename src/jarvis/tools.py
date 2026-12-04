@@ -31,6 +31,8 @@ class Tool:
     description: str
     parameters: dict[str, Any]
     func: Callable[..., str]
+    # The result is data for the LLM to answer from, not a ready phrase to speak.
+    answer_from_result: bool = False
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -111,7 +113,8 @@ def get_date() -> str:
 
 # --- Registry -------------------------------------------------------------------
 
-def build_tools(registry: CommandRegistry, timers=None, weather=None, music_app: str = "") -> dict[str, Tool]:
+def build_tools(registry: CommandRegistry, timers=None, weather=None, music_app: str = "",
+                memory=None) -> dict[str, Tool]:
     """Create the tool set; configured commands are exposed through run_command."""
     names = [c.name for c in registry.commands]
     described = "; ".join(f"{c.name}: {c.phrases[0]}" for c in registry.commands)
@@ -228,6 +231,36 @@ def build_tools(registry: CommandRegistry, timers=None, weather=None, music_app:
                 "day": {"type": "string", "enum": ["today", "tomorrow"]}}},
             weather.get_weather,
         ))
+    if memory is not None:
+        tools += [
+            Tool(
+                "remember",
+                "Save a note when the user explicitly asks to remember something (запомни ...).",
+                {"type": "object", "properties": {
+                    "text": {"type": "string", "description": "the fact to keep, in Russian, understandable on its own"}},
+                 "required": ["text"]},
+                memory.remember,
+            ),
+            Tool(
+                "recall",
+                "Search memory: the user's notes and the journal of all past conversations and actions. "
+                "Use for questions about the past: what the user asked to remember, where something is, "
+                "what we did or talked about, when something was done.",
+                {"type": "object", "properties": {
+                    "query": {"type": "string", "description": "key words in Russian; empty to list a whole period"},
+                    "period": {"type": "string", "enum": ["today", "yesterday", "week", "month", "all"]},
+                    "date": {"type": "string", "description": "a specific day YYYY-MM-DD, instead of period"}}},
+                memory.recall,
+                answer_from_result=True,
+            ),
+            Tool(
+                "forget",
+                "Delete the user's notes about something (забудь ...).",
+                {"type": "object", "properties": {"query": {"type": "string", "description": "what to forget, key words"}},
+                 "required": ["query"]},
+                memory.forget,
+            ),
+        ]
     if not closable:
         tools = [t for t in tools if t.name != "close_app"]
     if not names:

@@ -50,6 +50,21 @@ def rule_match(text: str, registry: CommandRegistry, has_agent: bool):
     return match if extra_words <= 3 else None
 
 
+# Turns that use these tools are not written to the journal (the note itself is stored,
+# and memory questions in the journal would only clutter later searches).
+MEMORY_TOOLS = ("remember(", "recall(", "forget(")
+
+
+def journal(agent, said: str, tools: list[str], answer: str) -> None:
+    memory = getattr(agent, "memory", None)
+    if memory is None or any(t.startswith(MEMORY_TOOLS) for t in tools):
+        return
+    try:
+        memory.log(said, ", ".join(tools), answer)
+    except Exception:  # noqa: BLE001 - memory must never break a command
+        log.exception("Could not write the journal")
+
+
 def handle_text(text: str, registry: CommandRegistry, tts: TextToSpeech, agent=None) -> None:
     if not text:
         tts.say("Не расслышал.")
@@ -63,10 +78,14 @@ def handle_text(text: str, registry: CommandRegistry, tts: TextToSpeech, agent=N
             tts.say("Не получилось выполнить команду.")
             print(f"Error: {exc}")
             return
-        tts.say(reply or "Готово.")
+        reply = reply or "Готово."
+        journal(agent, text, [f"command {match.command.name}"], reply)
+        tts.say(reply)
         return
     if agent is not None:
-        tts.say(agent.ask(text))
+        reply = agent.ask(text)
+        journal(agent, text, agent.last_tools, reply)
+        tts.say(reply)
         return
     tts.say("Не знаю такой команды.")
 
@@ -125,7 +144,12 @@ def main() -> None:
             tts.say(text)
 
         timers = TimerManager(announce)
-        agent = LocalAgent(cfg.llm, build_tools(registry, timers, Weather(cfg.weather_city), cfg.music_app))
+        from .memory import Embedder, Memory
+
+        embedder = Embedder(cfg.memory_embed_model, cfg.llm.url) if cfg.memory_embed_model else None
+        memory = Memory(journal_days=cfg.memory_days, embedder=embedder)
+        tools = build_tools(registry, timers, Weather(cfg.weather_city), cfg.music_app, memory)
+        agent = LocalAgent(cfg.llm, tools, memory)
         agent.preload()
 
     try:

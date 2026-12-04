@@ -28,7 +28,11 @@ SYSTEM_PROMPT = (
     "Время и дату никогда не называй по памяти: используй инструменты get_time и get_date. "
     "Погоду узнавай только инструментом get_weather. "
     "Если пользователь уточняет прошлый запрос (например «а завтра?»), снова вызови инструмент с новыми параметрами. "
-    "Никогда не говори, что выполнил действие, и не называй погоду или время, если не вызвал инструмент."
+    "Никогда не говори, что выполнил действие, и не называй погоду или время, если не вызвал инструмент. "
+    "Если просят что-то запомнить, вызови remember. "
+    "Сам ты ничего не помнишь о прошлом и о вещах пользователя: на вопросы «где лежит…», «что я…», "
+    "«что мы делали…», «когда я…», «помнишь…» всегда вызывай recall, даже если думаешь, что там пусто, "
+    "и отвечай только тем, что он нашёл."
 )
 
 
@@ -41,10 +45,17 @@ _CLAIMS_ACTION = re.compile(
 )
 
 
+# An answer that talks about not remembering/finding: the model skipped the memory search.
+_CLAIMS_NO_MEMORY = re.compile(r"памят|не наш[её]л|не могу найти|не помню|нет информации|не знаю, где", re.IGNORECASE)
+
+
 class LocalAgent:
-    def __init__(self, cfg: LlmConfig, tools: dict[str, Tool]):
+    def __init__(self, cfg: LlmConfig, tools: dict[str, Tool], memory=None):
         self.cfg = cfg
         self.tools = tools
+        self.memory = memory
+        # Tool calls of the last request, e.g. ["get_weather(day=tomorrow)"], for the journal.
+        self.last_tools: list[str] = []
         self.history: list[dict[str, Any]] = []
         self.last_used = 0.0
 
@@ -114,7 +125,12 @@ class LocalAgent:
             return f"Ошибка языковой модели: {exc}"
 
         calls = msg.get("tool_calls") or []
+        if not calls and "recall" in self.tools and _CLAIMS_NO_MEMORY.search(msg.get("content") or ""):
+            # Seen in tests: "Я не нашёл в памяти..." without searching. Search for real.
+            log.warning("LLM answered %r without recall; searching memory", msg.get("content"))
+            calls = [{"function": {"name": "recall", "arguments": {"query": text}}}]
         replies: list[str] = []
+        self.last_tools = []
         for call in calls:
             fn = call.get("function", {})
             args = fn.get("arguments") or {}
@@ -123,13 +139,34 @@ class LocalAgent:
                     args = json.loads(args)
                 except json.JSONDecodeError:
                     args = {}
+            shown = ", ".join(f"{k}={v}" for k, v in args.items())
+            self.last_tools.append(f"{fn.get('name', '')}({shown})")
             try:
                 replies.append(call_tool(self.tools, fn.get("name", ""), args))
             except Exception as exc:  # noqa: BLE001 - a failed action must not crash Jarvis
                 log.exception("Tool %s failed", fn.get("name"))
                 replies.append(f"Не получилось: {exc}")
 
-        if calls:
+        tool_msgs = [
+            {"role": "tool", "content": r, "tool_name": c.get("function", {}).get("name", "")}
+            for c, r in zip(calls, replies)
+        ]
+        needs_answer = any(
+            getattr(self.tools.get(c.get("function", {}).get("name", "")), "answer_from_result", False) for c in calls
+        )
+        if needs_answer:
+            # Data such as memory search results: let the model answer the question from it.
+            followup = [*messages, {"role": "assistant", "content": "", "tool_calls": calls}, *tool_msgs]
+            followup[0] = {"role": "system", "content": system + " Отвечай только по результатам инструментов. "
+                           "В найденном могут быть записи не по теме: используй только те, что отвечают на вопрос; "
+                           "если таких нет, скажи, что не помнишь. "
+                           "Время и числа пиши словами, как в результатах."}
+            try:
+                answer = (self._chat(followup, with_tools=False).get("content") or "").strip() or "Ничего не нашёл."
+            except Exception:  # noqa: BLE001
+                log.exception("LLM answer from tool results failed")
+                answer = "Не получилось вспомнить."
+        elif calls:
             # Tool results are already phrased for speech; no second LLM round trip.
             answer = " ".join(r for r in replies if r) or "Готово."
         else:
@@ -144,11 +181,9 @@ class LocalAgent:
         if calls:
             # Keep the real tool calls and results, so for follow-ups the model sees that
             # answers came from tools (otherwise it starts inventing weather from memory).
-            self.history += [user, {"role": "assistant", "content": "", "tool_calls": calls}]
-            self.history += [
-                {"role": "tool", "content": r, "tool_name": c.get("function", {}).get("name", "")}
-                for c, r in zip(calls, replies)
-            ]
+            self.history += [user, {"role": "assistant", "content": "", "tool_calls": calls}, *tool_msgs]
+            if needs_answer:
+                self.history.append({"role": "assistant", "content": answer})
         else:
             self.history += [user, {"role": "assistant", "content": answer}]
         self.history = self.history[-self.cfg.max_history:]

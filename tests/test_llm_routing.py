@@ -9,8 +9,11 @@ single failure is a hint to look, repeated failures are a regression.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
+import tempfile
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +22,7 @@ from jarvis import rule_match
 from jarvis.commands import CommandRegistry
 from jarvis.config import load_config
 from jarvis.llm import LocalAgent
+from jarvis.memory import Embedder, Memory
 from jarvis.tools import build_tools
 
 CFG = load_config()
@@ -43,18 +47,22 @@ pytestmark = [
 class Spy:
     """An agent whose tools only record how they were called."""
 
-    def __init__(self):
+    def __init__(self, memory: Memory | None = None, real: tuple[str, ...] = ()):
+        """`real`: tools that keep their real function (only safe ones, like memory)."""
         dummy = SimpleNamespace(set_timer=None, set_reminder=None, list_alarms=None, cancel=None)
-        tools = build_tools(REGISTRY, timers=dummy, weather=SimpleNamespace(get_weather=None), music_app="")
+        if memory is None:
+            memory = Memory(Path(tempfile.mkdtemp()) / "memory.db", journal_days=0)
+        tools = build_tools(REGISTRY, timers=dummy, weather=SimpleNamespace(get_weather=None), music_app="",
+                            memory=memory)
         self.calls: list[tuple[str, dict]] = []
         for tool in tools.values():
-            tool.func = self._recorder(tool.name)
-        self.agent = LocalAgent(CFG.llm, tools)
+            tool.func = self._recorder(tool.name, tool.func if tool.name in real else None)
+        self.agent = LocalAgent(CFG.llm, tools, memory)
 
-    def _recorder(self, name):
+    def _recorder(self, name, real=None):
         def record(**kwargs):
             self.calls.append((name, kwargs))
-            return "Готово."
+            return real(**kwargs) if real else "Готово."
         return record
 
     def say(self, text: str) -> tuple[list[tuple[str, dict]], str]:
@@ -123,6 +131,14 @@ CASES = [
     ("переключись на телеграм", ("window", lambda a: a.get("action") == "switch" and a.get("name"))),
     ("закрой блокнот", ("close_app", has(name="notepad"))),
     ("открой пожалуйста калькулятор", ("rule:calculator", ANY)),
+    # Memory
+    ("запомни что ключи от гаража лежат в верхнем ящике",
+     ("remember", lambda a: "ящик" in a.get("text", "").lower())),
+    ("где ключи от гаража", ("recall", lambda a: "ключ" in a.get("query", "").lower())),
+    ("что мы делали вчера", ("recall", lambda a: a.get("period") == "yesterday" or a.get("date"))),
+    ("какую музыку я сегодня слушал", ("recall", ANY)),
+    ("что я просил тебя запомнить", ("recall", ANY)),
+    ("забудь про ключи", ("forget", lambda a: "ключ" in a.get("query", "").lower())),
     # Nothing to do: talk, no action, no invented tools
     ("расскажи анекдот", None),
     ("как дела", None),
@@ -161,3 +177,50 @@ def test_date():
         check(calls, answer, ("get_date", ANY))
     else:
         assert str(date.today().day) in answer, answer
+
+
+def _memory(tmp_path):
+    embedder = Embedder(CFG.memory_embed_model, CFG.llm.url) if CFG.memory_embed_model else None
+    return Memory(tmp_path / "memory.db", journal_days=0, embedder=embedder)
+
+
+def test_remember_then_recall(tmp_path):
+    memory = _memory(tmp_path)
+    calls, answer = Spy(memory, real=("remember", "recall")).say("запомни, что паспорт лежит в синей папке в шкафу")
+    assert calls and calls[0][0] == "remember", (calls, answer)
+    while memory.embed_pending():
+        pass
+    # A new conversation: the answer can only come from memory, not from the chat history.
+    calls, answer = Spy(memory, real=("remember", "recall")).say("где мой паспорт")
+    assert calls and calls[0][0] == "recall", (calls, answer)
+    assert "син" in answer.lower() and "папк" in answer.lower(), answer
+
+
+def test_what_did_we_do_yesterday(tmp_path):
+    memory = _memory(tmp_path)
+    yesterday = (dt.datetime.now() - dt.timedelta(days=1)).replace(hour=19, minute=0)
+    memory.log("поставь таймер на десять минут", "set_timer(minutes=10)", "Таймер на десять минут.",
+               ts=yesterday.timestamp())
+    memory.log("включи музыку", "play_music()", "Включаю музыку.", ts=yesterday.replace(hour=20).timestamp())
+    calls, answer = Spy(memory, real=("recall",)).say("что мы делали вчера")
+    assert calls and calls[0][0] == "recall", (calls, answer)
+    assert "таймер" in answer.lower() and "музык" in answer.lower(), answer
+
+
+def test_nothing_in_memory(tmp_path):
+    calls, answer = Spy(_memory(tmp_path), real=("recall",)).say("где мой паспорт")
+    assert calls and calls[0][0] == "recall", (calls, answer)
+    assert any(w in answer.lower() for w in ("не нашёл", "не нашел", "нет", "не найден", "ничего", "не помню")), answer
+
+
+def test_handle_text_writes_journal(tmp_path):
+    from jarvis import handle_text
+
+    memory = _memory(tmp_path)
+    spy = Spy(memory)
+    tts = SimpleNamespace(said=[], say=lambda t: tts.said.append(t))
+    handle_text("сделай погромче", REGISTRY, tts, spy.agent)  # LLM tool (a spy, nothing changes)
+    handle_text("где мой паспорт", REGISTRY, tts, spy.agent)  # memory question: not journaled
+    out = memory.recall(period="today")
+    assert "погромче" in out and "change_volume" in out, out
+    assert "паспорт" not in out, out

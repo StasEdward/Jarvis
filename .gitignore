@@ -24,3 +24,4 @@ qwen_tts_server.log
 jarvis.log*
 # Pending timers and reminders
 timers.json
+memory.db*

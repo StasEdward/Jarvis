@@ -180,6 +180,19 @@ sessions (the same controls as the volume flyout), so they work with any player 
 there (Yandex Music, Spotify, browsers). If nothing is open, "включи музыку" starts
 `music_app` from config.yaml and presses play when it is ready.
 
+## Memory
+
+Jarvis keeps a journal of every conversation turn (what you said, which tool ran, what it
+answered) and notes you ask it to keep. Both live in `memory.db` (local, git-ignored).
+
+- "Запомни, что паспорт в синей папке" / "Где мой паспорт?" / "Забудь про паспорт"
+- "Что мы делали вчера?", "Какую музыку я сегодня слушал?", "Когда я ставил таймер?"
+
+Search combines words (SQLite FTS5, trigram, so word forms match) and meaning (embeddings from
+`qwen3-embedding:0.6b` in Ollama, on the CPU, no VRAM): `ollama pull qwen3-embedding:0.6b`.
+The journal is kept `memory_days` (90); notes stay until you ask to forget them. Questions about
+memory themselves are not journaled.
+
 ## Tests
 
     uv run pytest                 # all tests
