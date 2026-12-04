@@ -36,7 +36,13 @@ _add_cuda_dll_dirs()
 class SpeechToText:
     def __init__(self, cfg: SttConfig):
         self.cfg = cfg
+        self.hotwords = cfg.hotwords
         self.model = self._load()
+
+    def add_hotwords(self, phrases: list[str]) -> None:
+        """Bias recognition towards the given phrases (e.g. configured commands)."""
+        words = dict.fromkeys((self.hotwords + " " + " ".join(phrases)).split())
+        self.hotwords = " ".join(words)
 
     def _load(self) -> WhisperModel:
         attempts = []
@@ -76,7 +82,8 @@ class SpeechToText:
         segments, _info = self.model.transcribe(
             audio,
             language=self.cfg.language,
-            beam_size=1,
+            beam_size=self.cfg.beam_size,
+            hotwords=self.hotwords or None,
             vad_filter=True,
             condition_on_previous_text=False,
         )

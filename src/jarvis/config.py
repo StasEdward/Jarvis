@@ -29,6 +29,10 @@ class SttConfig:
     # "auto" tries CUDA first and falls back to CPU.
     device: str = "auto"
     compute_type: str = "auto"
+    # Higher beam = more accurate, slightly slower (on GPU the difference is ~0.1 s).
+    beam_size: int = 5
+    # Extra words to bias recognition towards; command phrases are added automatically.
+    hotwords: str = "Джарвис громкость погромче потише выключи звук пауза следующий трек который час"
 
 
 @dataclass
@@ -45,12 +49,26 @@ class WakeConfig:
     # Shown in the console; must match what the model was trained on.
     phrase: str = "Джарвис"
     model: str = "models/wakeword/jarvis_ru.onnx"
-    threshold: float = 0.75
+    threshold: float = 0.6
     # End the command after this much silence once speech has started.
     silence_ms: int = 800
     # Give up if nothing is said this many seconds after the wake word.
     no_speech_timeout: float = 5.0
     beep: bool = True
+
+
+@dataclass
+class LlmConfig:
+    enabled: bool = True
+    model: str = "qwen3.5:9b"
+    url: str = "http://127.0.0.1:11434"
+    # How long Ollama keeps the model in VRAM after the last request.
+    keep_alive: str = "30m"
+    temperature: float = 0.2
+    # Forget the conversation after this many seconds of silence.
+    memory_seconds: int = 120
+    max_history: int = 8
+    timeout: float = 60.0
 
 
 @dataclass
@@ -60,7 +78,8 @@ class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     stt: SttConfig = field(default_factory=SttConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
-    match_threshold: int = 80
+    llm: LlmConfig = field(default_factory=LlmConfig)
+    match_threshold: int = 75
     commands: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -80,6 +99,7 @@ def load_config(path: Path | None = None) -> Config:
         audio=_build(AudioConfig, raw.get("audio")),
         stt=_build(SttConfig, raw.get("stt")),
         tts=_build(TtsConfig, raw.get("tts")),
-        match_threshold=int(raw.get("match_threshold", 80)),
+        llm=_build(LlmConfig, raw.get("llm")),
+        match_threshold=int(raw.get("match_threshold", 75)),
         commands=list(raw.get("commands") or []),
     )

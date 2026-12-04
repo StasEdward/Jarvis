@@ -27,6 +27,15 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def strip_wake_phrase(text: str, phrase: str) -> str:
+    """Remove the wake phrase if the user repeated it at the start ("Джарвис, ...")."""
+    words = text.split()
+    target = normalize(phrase)
+    while words and fuzz.ratio(normalize(words[0]), target) >= 80:
+        words = words[1:]
+    return " ".join(words).strip(" ,.!?")
+
+
 def phrase_score(phrase_tokens: list[str], query_tokens: list[str]) -> float:
     """Score how well every word of the phrase is present in the query.
 
@@ -45,6 +54,8 @@ class Command:
     phrases: list[str]
     action: dict[str, Any]
     reply: str = ""
+    # Windows process name used by the close_app tool (e.g. "Notepad.exe").
+    process: str = ""
     _normalized: list[str] = field(default_factory=list, repr=False)
 
     def __post_init__(self):
@@ -70,6 +81,7 @@ class CommandRegistry:
                 phrases=list(c["phrases"]),
                 action=dict(c["action"]),
                 reply=c.get("reply", ""),
+                process=c.get("process", ""),
             )
             for c in raw_commands
         ]

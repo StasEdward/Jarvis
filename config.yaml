@@ -12,8 +12,9 @@ wake:
   # (uv run jarvis-download-wakeword).
   model: models/wakeword/jarvis_ru.onnx
   # 0..1. Raise if Jarvis wakes up by itself, lower if it does not hear you.
-  # 0.75: ~88% recall, 0 false alarms in 1 h of speech/noise (livekit-wakeword eval).
-  threshold: 0.75
+  # Eval: 0.75 -> 88% recall, 0 false alarms/h; 0.64 -> 90%, 1/h; 0.5 -> 93%, 4/h.
+  # 0.6 chosen after a live test where real near misses peaked at 0.65-0.74.
+  threshold: 0.6
   silence_ms: 800         # silence that ends a command
   no_speech_timeout: 5    # seconds to wait for a command after the wake word
   beep: true              # short tone when the wake word is heard
@@ -32,6 +33,9 @@ stt:
   language: ru
   device: auto        # auto | cuda | cpu
   compute_type: auto
+  beam_size: 5
+  # Words to bias recognition towards; command phrases below are added automatically.
+  hotwords: "Джарвис громкость погромче потише выключи звук пауза следующий трек который час"
 
 tts:
   enabled: true
@@ -39,19 +43,32 @@ tts:
   voices_dir: models/piper
   output_device: ""           # empty = system default speakers
 
+llm:
+  # Local LLM via Ollama for requests the rules below do not cover
+  # ("сделай погромче", "который час", "поставь громкость 30").
+  enabled: true
+  model: qwen3.5:9b         # ollama pull qwen3.5:9b
+  url: http://127.0.0.1:11434
+  keep_alive: 30m           # how long the model stays in VRAM after the last request
+  temperature: 0.2
+  memory_seconds: 120       # follow-up questions are understood within this window
+
 # 0-100: how close the recognized text must be to a phrase.
-match_threshold: 80
+match_threshold: 75
 
 # Allowed actions: launch (program), open (file/folder/app via Windows), url, say.
+# Optional "process" (e.g. Notepad.exe) allows closing the app by voice.
 commands:
   - name: notepad
     phrases: ["открой блокнот", "запусти блокнот"]
     action: {type: launch, path: "notepad.exe"}
+    process: "Notepad.exe"        # lets the LLM close it ("закрой блокнот")
     reply: "Открываю блокнот."
 
   - name: calculator
     phrases: ["открой калькулятор", "запусти калькулятор"]
     action: {type: launch, path: "calc.exe"}
+    process: "CalculatorApp.exe"
     reply: "Открываю калькулятор."
 
   - name: explorer
@@ -59,12 +76,17 @@ commands:
     action: {type: open, target: "%USERPROFILE%\\Downloads"}
     reply: "Открываю загрузки."
 
+  - name: browser
+    phrases: ["открой браузер", "запусти браузер"]
+    action: {type: url, url: "https://www.google.com"}
+    reply: "Открываю браузер."
+
   - name: youtube
     phrases: ["открой ютуб", "запусти ютуб"]
     action: {type: url, url: "https://www.youtube.com"}
     reply: "Открываю ютуб."
 
   - name: hello
-    phrases: ["привет джарвис", "ты тут", "джарвис ты здесь"]
+    phrases: ["привет", "ты тут", "ты здесь"]
     action: {type: say}
     reply: "Да, я здесь."
