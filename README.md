@@ -61,6 +61,17 @@ Check the wake word pipeline without a microphone:
 uv run python tools/wake_selftest.py
 ```
 
+## Tray icon and autostart
+
+```powershell
+uv run jarvis --tray                  # tray icon: blue = waiting, green = listening, orange = busy, grey = muted
+uv run jarvis --install-autostart     # start hidden with the tray icon when you log in to Windows
+uv run jarvis --remove-autostart
+```
+
+The tray menu has *Mute microphone*, *Open log* (`jarvis.log`) and *Quit Jarvis*.
+Only one Jarvis runs at a time: a second start exits with a message.
+
 ## Local LLM (free-form requests)
 
 Requests that no rule in `config.yaml` matches go to a local LLM through
