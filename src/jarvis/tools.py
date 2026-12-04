@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .commands import CommandRegistry, execute
 from .desktop import window
+from .media import play_music
 from .phrases import time_text, volume_text
 
 log = logging.getLogger(__name__)
@@ -91,18 +92,9 @@ def close_process(process: str) -> bool:
 # --- Media keys ---------------------------------------------------------------
 
 def media(action: str) -> str:
-    from pynput.keyboard import Controller, Key
+    from .media import control
 
-    keys = {
-        "play_pause": Key.media_play_pause,
-        "next": Key.media_next,
-        "previous": Key.media_previous,
-    }
-    key = keys[action]
-    kb = Controller()
-    kb.press(key)
-    kb.release(key)
-    return "Готово."
+    return control(action)
 
 
 # --- Time and date --------------------------------------------------------------
@@ -119,7 +111,7 @@ def get_date() -> str:
 
 # --- Registry -------------------------------------------------------------------
 
-def build_tools(registry: CommandRegistry, timers=None, weather=None) -> dict[str, Tool]:
+def build_tools(registry: CommandRegistry, timers=None, weather=None, music_app: str = "") -> dict[str, Tool]:
     """Create the tool set; configured commands are exposed through run_command."""
     names = [c.name for c in registry.commands]
     described = "; ".join(f"{c.name}: {c.phrases[0]}" for c in registry.commands)
@@ -168,23 +160,32 @@ def build_tools(registry: CommandRegistry, timers=None, weather=None) -> dict[st
         ),
         Tool(
             "mute",
-            "Mute (on=true) or unmute (on=false) the system sound.",
+            "Mute (on=true) or unmute (on=false) the system sound. 'Включи звук' means unmute.",
             {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
             mute,
         ),
         Tool(
             "media",
-            "Control the current media player: play/pause, next or previous track.",
-            {"type": "object", "properties": {"action": {"type": "string", "enum": ["play_pause", "next", "previous"]}},
+            "Control the current media player: play, pause, next or previous track, "
+            "or tell what is playing now (now_playing).",
+            {"type": "object", "properties": {"action": {"type": "string",
+             "enum": ["play", "pause", "play_pause", "next", "previous", "now_playing"]}},
              "required": ["action"]},
             media,
+        ),
+        Tool(
+            "play_music",
+            "Turn music on: resume the current player, or start the music app if nothing is open.",
+            {"type": "object", "properties": {}},
+            lambda: play_music(music_app),
         ),
         Tool("get_time", "Get the current local time.", {"type": "object", "properties": {}}, get_time),
         Tool("get_date", "Get today's date and weekday.", {"type": "object", "properties": {}}, get_date),
         Tool(
             "window",
-            "Control windows: minimize, maximize, restore or close the active window, "
-            "switch to a window whose title contains `name`, or show the desktop.",
+            "Control program windows. minimize, maximize, restore, close: the active window, no name needed. "
+            "switch: bring an already open program to the front by name (e.g. Telegram, Chrome). "
+            "show_desktop: minimize everything.",
             {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["minimize", "maximize", "restore", "close", "switch", "show_desktop"]},
                 "name": {"type": "string", "description": "part of the window title, for switch"}},

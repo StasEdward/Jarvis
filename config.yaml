@@ -62,7 +62,7 @@ llm:
   model: qwen3.5:9b         # ollama pull qwen3.5:9b
   url: http://127.0.0.1:11434
   keep_alive: 30m           # how long the model stays in VRAM after the last request
-  temperature: 0.2
+  temperature: 0            # 0 = steadiest tool choice (see tests/test_llm_routing.py); jokes repeat more
   memory_seconds: 120       # follow-up questions are understood within this window
 
 # 0-100: how close the recognized text must be to a phrase.
@@ -70,6 +70,9 @@ match_threshold: 75
 
 # Default city for "какая погода" (Open-Meteo, free, needs internet). Empty: Jarvis asks for a city.
 weather_city: "Netanya"
+
+# Started by "включи музыку" when no player is open (any app that shows in the Windows media flyout).
+music_app: "%LOCALAPPDATA%\\Programs\\YandexMusic\\Яндекс Музыка.exe"
 
 # Allowed actions: launch (program), open (file/folder/app via Windows), url, say.
 # Optional "process" (e.g. Notepad.exe) allows closing the app by voice.

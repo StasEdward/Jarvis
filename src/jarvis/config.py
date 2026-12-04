@@ -91,6 +91,8 @@ class Config:
     match_threshold: int = 75
     # Default city for weather requests (Open-Meteo, needs internet).
     weather_city: str = ""
+    # App started by "включи музыку" when no player is open.
+    music_app: str = ""
     commands: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -113,5 +115,6 @@ def load_config(path: Path | None = None) -> Config:
         llm=_build(LlmConfig, raw.get("llm")),
         match_threshold=int(raw.get("match_threshold", 75)),
         weather_city=str(raw.get("weather_city") or ""),
+        music_app=str(raw.get("music_app") or ""),
         commands=list(raw.get("commands") or []),
     )

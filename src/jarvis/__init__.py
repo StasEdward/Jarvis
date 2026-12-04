@@ -39,15 +39,23 @@ def parse_key(name: str):
     raise ValueError(f"Unsupported hotkey: {name!r}")
 
 
+def rule_match(text: str, registry: CommandRegistry, has_agent: bool):
+    """The configured command to run directly, or None to ask the LLM (or give up)."""
+    match = registry.match(text)
+    if match is None or not has_agent:
+        return match
+    # A long request with a rule phrase inside ("open notepad and set volume to 30")
+    # is better understood by the LLM than by the rule.
+    extra_words = len(normalize(text).split()) - len(match.phrase.split())
+    return match if extra_words <= 3 else None
+
+
 def handle_text(text: str, registry: CommandRegistry, tts: TextToSpeech, agent=None) -> None:
     if not text:
         tts.say("Не расслышал.")
         return
-    match = registry.match(text)
-    # A long request with a rule phrase inside ("open notepad and set volume to 30")
-    # is better understood by the LLM than by the rule.
-    extra_words = len(normalize(text).split()) - len(match.phrase.split()) if match else 0
-    if match is not None and (agent is None or extra_words <= 3):
+    match = rule_match(text, registry, agent is not None)
+    if match is not None:
         try:
             reply = execute(match.command)
         except Exception as exc:  # noqa: BLE001 - report any action failure by voice
@@ -117,7 +125,7 @@ def main() -> None:
             tts.say(text)
 
         timers = TimerManager(announce)
-        agent = LocalAgent(cfg.llm, build_tools(registry, timers, Weather(cfg.weather_city)))
+        agent = LocalAgent(cfg.llm, build_tools(registry, timers, Weather(cfg.weather_city), cfg.music_app))
         agent.preload()
 
     try:

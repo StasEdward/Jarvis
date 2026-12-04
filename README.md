@@ -172,3 +172,20 @@ There is intentionally no action that runs arbitrary shell commands.
 3. Local LLM with a whitelist of tools for free-form requests (done)
 4. Natural voice: Qwen3-TTS with a pre-rendered phrase cache (done)
 5. Optional satellites (Raspberry Pi / ESP32)
+
+## Music
+
+"Включи музыку", "пауза", "следующий трек", "что сейчас играет" use the Windows media
+sessions (the same controls as the volume flyout), so they work with any player that shows
+there (Yandex Music, Spotify, browsers). If nothing is open, "включи музыку" starts
+`music_app` from config.yaml and presses play when it is ready.
+
+## Tests
+
+    uv run pytest                 # all tests
+    uv run pytest tests/test_rules.py
+    uv run pytest -m llm -v       # LLM routing: phrase -> tool, needs Ollama running
+
+`tests/test_llm_routing.py` replaces every tool with a spy, so nothing happens on the PC.
+Add a phrase there whenever Jarvis misunderstands something in real use. The model is not
+fully deterministic: a single failure is a hint, a repeated one is a regression.
