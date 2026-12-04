@@ -89,8 +89,8 @@ model is slower than real time (about 1.5 s per second of speech on an RTX
 - every fixed phrase (command replies, volume 0-100, every clock time) is
   rendered once into `models/voice-cache/butler` and plays instantly;
 - other text (LLM answers, the date) goes to a local Qwen3-TTS server that
-  Jarvis starts in the background (`tools/qwen_tts_server.py`, ~4 GB VRAM,
-  ~4 s per short sentence);
+  Jarvis starts in the background (`tools/qwen_tts_server.py`, ~4.6 GB VRAM,
+  ~0.6-1.3 s per sentence with faster-qwen3-tts);
 - Piper is the fallback while the server is loading or if it is down.
 
 Qwen3-TTS needs torch, so it lives in its own environment:
@@ -105,6 +105,16 @@ uv run --no-sync python tools/check_voice_cache.py --fix   # Whisper check of ev
 ```
 
 After adding a command with a new `reply`, run `build_voice_cache.py` again.
+The live server runs on [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts)
+(MIT, CUDA graphs). On an RTX 5080 it takes about 0.6-1.3 s per sentence, with
+~4.6 GB of VRAM. The reference package takes 4-5 s per sentence. It needs its own environment:
+
+```powershell
+uv venv --python 3.12 training\fqtts
+uv pip install --python training\fqtts\Scripts\python.exe faster-qwen3-tts soundfile "transformers==5.15.1" --torch-backend cu128
+training\fqtts\Scripts\python.exe tools\fqtts_bench.py   # speed check with the butler voice
+```
+
 Set `tts.qwen_server: false` to use only the cache plus Piper.
 
 ## Adding commands
