@@ -109,6 +109,7 @@ def install_autostart() -> Path:
         f'sh.CurrentDirectory = "{PROJECT_ROOT}"\r\n'
         f'sh.Run """{exe}"" --tray", 0, False\r\n',
         encoding="utf-16",
+        newline="",  # the text already has CRLF line ends
     )
     return script
 
