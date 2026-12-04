@@ -68,7 +68,7 @@ llm:
 match_threshold: 75
 
 # Default city for "какая погода" (Open-Meteo, free, needs internet). Empty: Jarvis asks for a city.
-weather_city: ""
+weather_city: "Netanya"
 
 # Allowed actions: launch (program), open (file/folder/app via Windows), url, say.
 # Optional "process" (e.g. Notepad.exe) allows closing the app by voice.
