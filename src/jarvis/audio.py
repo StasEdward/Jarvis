@@ -153,8 +153,14 @@ def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
     return np.interp(dst_x, src_x, audio).astype(np.float32)
 
 
+# Silence appended to every sound: Windows audio drivers drop the last buffer when a
+# stream stops, which cut off the end of Jarvis's last word.
+TAIL_SECONDS = 0.3
+
+
 def play(audio: np.ndarray, sample_rate: int, output_device: str = "", wait: bool = True) -> None:
     device = find_device(output_device, "output")
+    audio = np.concatenate([audio.astype(np.float32), np.zeros(int(sample_rate * TAIL_SECONDS), np.float32)])
     sd.play(audio, sample_rate, device=device)
     if wait:
         sd.wait()

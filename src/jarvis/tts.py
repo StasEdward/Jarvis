@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .audio import find_device, play
+from .audio import TAIL_SECONDS, find_device, play
 from .config import PROJECT_ROOT, TtsConfig
 
 log = logging.getLogger(__name__)
@@ -184,6 +184,7 @@ class TextToSpeech:
                         leftover = data[cut:]
                         pcm = np.frombuffer(data[:cut], dtype="<i2").astype(np.float32) / 32768.0
                         out.write(pcm.reshape(-1, 1))
+                    out.write(np.zeros((int(rate * TAIL_SECONDS), 1), np.float32))  # see audio.TAIL_SECONDS
             return True
         except urllib.error.HTTPError as exc:
             if exc.code == 501:
