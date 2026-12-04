@@ -2,7 +2,7 @@
 
 Order for every sentence:
   1. the voice cache (models/voice-cache/<voice>/index.json) - instant;
-  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, ~0.6-1.3 s per sentence;
+  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, streamed: first sound ~0.3 s;
   3. Piper - instant, different voice; used while the server is starting or down.
 """
 
@@ -18,12 +18,11 @@ import time
 import urllib.error
 import urllib.request
 import wave
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from .audio import play
+from .audio import find_device, play
 from .config import PROJECT_ROOT, TtsConfig
 
 log = logging.getLogger(__name__)
@@ -54,6 +53,7 @@ class TextToSpeech:
         self.voice = None
         self.cache: dict[str, Path] = {}
         self._server_ready = False
+        self._can_stream = True
         self._server_proc: subprocess.Popen | None = None
         if not cfg.enabled:
             return
@@ -155,18 +155,61 @@ class TextToSpeech:
             return decode_wav(str(cached))
         return self._from_server(sentence) or self._from_piper(sentence)
 
+    def _stream_from_server(self, sentence: str) -> bool:
+        """Play the sentence while the server is still generating it. False if not possible."""
+        if not (self._server_ready and self._can_stream):
+            return False
+        import sounddevice as sd
+
+        req = urllib.request.Request(
+            f"{self.cfg.qwen_url}/stream",
+            data=json.dumps({"text": sentence}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                rate = int(r.headers.get("X-Sample-Rate", "24000"))
+                device = find_device(self.cfg.output_device, "output")
+                with sd.OutputStream(samplerate=rate, channels=1, dtype="float32", device=device, latency="high") as out:
+                    leftover = b""
+                    while True:
+                        data = r.read(9600)  # 0.2 s of 24 kHz 16-bit audio
+                        if not data:
+                            break
+                        data = leftover + data
+                        cut = len(data) - len(data) % 2
+                        leftover = data[cut:]
+                        pcm = np.frombuffer(data[:cut], dtype="<i2").astype(np.float32) / 32768.0
+                        out.write(pcm.reshape(-1, 1))
+            return True
+        except urllib.error.HTTPError as exc:
+            if exc.code == 501:
+                log.info("Qwen3-TTS server cannot stream; using whole sentences")
+                self._can_stream = False
+            else:
+                log.warning("Qwen3-TTS stream failed (%s)", exc)
+            return False
+        except (urllib.error.URLError, OSError) as exc:
+            log.warning("Qwen3-TTS stream failed (%s); falling back", exc)
+            self._server_ready = self._server_alive()
+            return False
+
     def say(self, text: str) -> None:
         if not text:
             return
         print(f"Jarvis: {text}")
         if not self.cfg.enabled:
             return
-        # One worker renders the sentences in order while the previous one is playing.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            for future in [pool.submit(self.render, s) for s in split_sentences(text)]:
-                result = future.result()
-                if result is not None:
-                    play(result[0], result[1], self.cfg.output_device)
+        for sentence in split_sentences(text):
+            cached = self.cache.get(sentence)
+            if cached is not None and cached.exists():
+                play(*decode_wav(str(cached)), self.cfg.output_device)
+                continue
+            if self._stream_from_server(sentence):
+                continue
+            result = self._from_server(sentence) or self._from_piper(sentence)
+            if result is not None:
+                play(result[0], result[1], self.cfg.output_device)
 
 
 def download_voice() -> None:

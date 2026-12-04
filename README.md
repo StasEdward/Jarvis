@@ -90,7 +90,7 @@ model is slower than real time (about 1.5 s per second of speech on an RTX
   rendered once into `models/voice-cache/butler` and plays instantly;
 - other text (LLM answers, the date) goes to a local Qwen3-TTS server that
   Jarvis starts in the background (`tools/qwen_tts_server.py`, ~4.6 GB VRAM,
-  ~0.6-1.3 s per sentence with faster-qwen3-tts);
+  streamed with faster-qwen3-tts: first sound after ~0.3 s);
 - Piper is the fallback while the server is loading or if it is down.
 
 Qwen3-TTS needs torch, so it lives in its own environment:

@@ -49,6 +49,18 @@ class QwenVoice:
         )
         self.prompt = self.model.create_voice_clone_prompt(**self.ref)
 
+    def stream(self, text: str, chunk_size: int = 8):
+        """Yield (float audio chunk, sample rate) while generating; faster-qwen3-tts only.
+
+        chunk_size 8 is about 0.67 s of audio per chunk.
+        """
+        if not self.fast:
+            raise NotImplementedError("streaming needs faster-qwen3-tts")
+        for chunk, rate, _timing in self.model.generate_voice_clone_streaming(
+            text=text, language="Russian", chunk_size=chunk_size, **self.ref
+        ):
+            yield np.asarray(chunk, dtype=np.float32).reshape(-1), rate
+
     def synthesize(self, texts: list[str]) -> tuple[list[np.ndarray], int]:
         """Return float audio for each text."""
         if self.fast:
