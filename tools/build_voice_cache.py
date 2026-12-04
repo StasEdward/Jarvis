@@ -48,7 +48,7 @@ def main() -> None:
     parser.add_argument("--reference", type=Path, help="reference clip for a new voice")
     parser.add_argument("--reference-text", default=BUTLER_TEXT)
     parser.add_argument("--model", default="Qwen/Qwen3-TTS-12Hz-1.7B-Base")
-    parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument("--batch", type=int, default=8)  # 16 spills past 16 GB VRAM with a 10 s reference: 4x slower
     parser.add_argument("--limit", type=int, default=0, help="render at most N phrases (for testing)")
     args = parser.parse_args()
 

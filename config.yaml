@@ -39,9 +39,9 @@ stt:
 
 tts:
   enabled: true
-  # Main voice: Qwen3-TTS "butler". Fixed phrases are pre-rendered (instant),
+  # Main voice: Qwen3-TTS "jarvis" (designed AI-butler voice, tools/jarvis_style_samples.py ai_butler_1). Fixed phrases are pre-rendered (instant),
   # other text goes to a local Qwen3-TTS server (same voice, ~0.6-1.3 s per sentence).
-  cache: models/voice-cache/butler     # build: tools/build_voice_cache.py
+  cache: models/voice-cache/jarvis     # build: tools/build_voice_cache.py (old voice: models/voice-cache/butler)
   qwen_server: true                    # started automatically from qwen_python
   qwen_url: http://127.0.0.1:5002
   # faster-qwen3-tts env (CUDA graphs, ~0.6-1.3 s per sentence); training/qwen-tts also works, but slowly.
