@@ -2,7 +2,7 @@
 
 Order for every sentence:
   1. the voice cache (models/voice-cache/<voice>/index.json) - instant;
-  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, ~4 s per short sentence;
+  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, ~0.6-1.3 s per sentence;
   3. Piper - instant, different voice; used while the server is starting or down.
 """
 
