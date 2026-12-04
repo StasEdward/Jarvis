@@ -20,3 +20,5 @@ training/
 
 # Qwen3-TTS server log
 qwen_tts_server.log
+# Jarvis log (rotating)
+jarvis.log*
