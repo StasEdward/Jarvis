@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .commands import CommandRegistry, execute
+from .desktop import window
 from .phrases import time_text, volume_text
 
 log = logging.getLogger(__name__)
@@ -118,7 +119,7 @@ def get_date() -> str:
 
 # --- Registry -------------------------------------------------------------------
 
-def build_tools(registry: CommandRegistry) -> dict[str, Tool]:
+def build_tools(registry: CommandRegistry, timers=None, weather=None) -> dict[str, Tool]:
     """Create the tool set; configured commands are exposed through run_command."""
     names = [c.name for c in registry.commands]
     described = "; ".join(f"{c.name}: {c.phrases[0]}" for c in registry.commands)
@@ -180,7 +181,52 @@ def build_tools(registry: CommandRegistry) -> dict[str, Tool]:
         ),
         Tool("get_time", "Get the current local time.", {"type": "object", "properties": {}}, get_time),
         Tool("get_date", "Get today's date and weekday.", {"type": "object", "properties": {}}, get_date),
+        Tool(
+            "window",
+            "Control windows: minimize, maximize, restore or close the active window, "
+            "switch to a window whose title contains `name`, or show the desktop.",
+            {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["minimize", "maximize", "restore", "close", "switch", "show_desktop"]},
+                "name": {"type": "string", "description": "part of the window title, for switch"}},
+             "required": ["action"]},
+            window,
+        ),
     ]
+    if timers is not None:
+        tools += [
+            Tool(
+                "set_timer",
+                "Start a countdown timer. Jarvis says when it is over.",
+                {"type": "object", "properties": {
+                    "hours": {"type": "integer", "minimum": 0},
+                    "minutes": {"type": "integer", "minimum": 0},
+                    "seconds": {"type": "integer", "minimum": 0}}},
+                timers.set_timer,
+            ),
+            Tool(
+                "set_reminder",
+                "Remind the user about something later: either in N minutes or at a clock time HH:MM (24h).",
+                {"type": "object", "properties": {
+                    "text": {"type": "string", "description": "what to remind about, in Russian"},
+                    "in_minutes": {"type": "integer", "minimum": 1},
+                    "at": {"type": "string", "description": "clock time HH:MM, 24-hour"}},
+                 "required": ["text"]},
+                timers.set_reminder,
+            ),
+            Tool("list_timers", "Tell which timers and reminders are active.",
+                 {"type": "object", "properties": {}}, timers.list_alarms),
+            Tool("cancel_timers", "Cancel all timers and reminders.",
+                 {"type": "object", "properties": {}}, timers.cancel),
+        ]
+    if weather is not None:
+        tools.append(Tool(
+            "get_weather",
+            "Weather now and today's forecast, or tomorrow's forecast. City is optional (default: the user's city).",
+            {"type": "object", "properties": {
+                "city": {"type": "string", "description": "city name, e.g. Москва"},
+                "day": {"type": "string", "enum": ["today", "tomorrow"]}}},
+            weather.get_weather,
+        ))
     if not closable:
         tools = [t for t in tools if t.name != "close_app"]
     if not names:

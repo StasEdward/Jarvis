@@ -55,6 +55,8 @@ class TextToSpeech:
         self._server_ready = False
         self._can_stream = True
         self._server_proc: subprocess.Popen | None = None
+        # Timers speak from their own thread: one sentence stream at a time.
+        self._say_lock = threading.Lock()
         if not cfg.enabled:
             return
         self._load_cache()
@@ -201,6 +203,10 @@ class TextToSpeech:
     def say(self, text: str) -> None:
         if not text:
             return
+        with self._say_lock:
+            self._say(text)
+
+    def _say(self, text: str) -> None:
         print(f"Jarvis: {text}")
         if not self.cfg.enabled:
             return

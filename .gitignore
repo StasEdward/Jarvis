@@ -22,3 +22,5 @@ training/
 qwen_tts_server.log
 # Jarvis log (rotating)
 jarvis.log*
+# Pending timers and reminders
+timers.json

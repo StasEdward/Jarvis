@@ -87,6 +87,8 @@ class Config:
     tts: TtsConfig = field(default_factory=TtsConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     match_threshold: int = 75
+    # Default city for weather requests (Open-Meteo, needs internet).
+    weather_city: str = ""
     commands: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -108,5 +110,6 @@ def load_config(path: Path | None = None) -> Config:
         tts=_build(TtsConfig, raw.get("tts")),
         llm=_build(LlmConfig, raw.get("llm")),
         match_threshold=int(raw.get("match_threshold", 75)),
+        weather_city=str(raw.get("weather_city") or ""),
         commands=list(raw.get("commands") or []),
     )

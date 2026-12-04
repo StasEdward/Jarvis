@@ -72,6 +72,18 @@ uv run jarvis --remove-autostart
 The tray menu has *Mute microphone*, *Open log* (`jarvis.log`) and *Quit Jarvis*.
 Only one Jarvis runs at a time: a second start exits with a message.
 
+## Timers, reminders, weather, windows
+
+Handled by the local LLM through whitelisted tools:
+
+- "поставь таймер на пять минут", "напомни через 20 минут проверить духовку",
+  "напомни в семь вечера позвонить маме", "какие у меня таймеры", "отмени все таймеры".
+  Jarvis beeps and speaks when one is due; pending ones are kept in `timers.json` and survive a restart.
+- "какая погода", "погода завтра в Москве": [Open-Meteo](https://open-meteo.com) (free, no key, needs
+  internet). Set the default city with `weather_city` in `config.yaml`.
+- "сверни окно", "разверни окно", "закрой окно", "переключись на хром", "покажи рабочий стол"
+  (Win32 API; spoken names like "хром" or "ватсап" map to window titles or process names).
+
 ## Local LLM (free-form requests)
 
 Requests that no rule in `config.yaml` matches go to a local LLM through

@@ -101,7 +101,16 @@ def main() -> None:
     tts = TextToSpeech(cfg.tts)
     agent = None
     if cfg.llm.enabled:
-        agent = LocalAgent(cfg.llm, build_tools(registry))
+        from .timers import TimerManager
+        from .weather import Weather
+
+        def announce(text: str) -> None:
+            if cfg.wake.beep:
+                beep(cfg.tts.output_device)
+            tts.say(text)
+
+        timers = TimerManager(announce)
+        agent = LocalAgent(cfg.llm, build_tools(registry, timers, Weather(cfg.weather_city)))
         agent.preload()
 
     try:
