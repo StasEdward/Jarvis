@@ -87,7 +87,7 @@ model is slower than real time (about 1.5 s per second of speech on an RTX
 5080), so:
 
 - every fixed phrase (command replies, volume 0-100, every clock time) is
-  rendered once into `models/voice-cache/butler` and plays instantly;
+  rendered once into `models/voice-cache/jarvis` and plays instantly;
 - other text (LLM answers, the date) goes to a local Qwen3-TTS server that
   Jarvis starts in the background (`tools/qwen_tts_server.py`, ~4.6 GB VRAM,
   streamed with faster-qwen3-tts: first sound after ~0.3 s);
@@ -100,7 +100,8 @@ uv venv --python 3.12 training\qwen-tts
 uv pip install --python training\qwen-tts\Scripts\python.exe qwen-tts soundfile
 uv pip install --python training\qwen-tts\Scripts\python.exe --reinstall-package torch --reinstall-package torchaudio torch torchaudio --torch-backend cu128
 # first run picks the reference clip of the voice, later runs only add missing phrases (~25 min for all)
-training\qwen-tts\Scripts\python.exe tools\build_voice_cache.py --reference training\voice-samples\qwen\qwen_butler.wav
+training\qwen-tts\Scripts\python.exe tools\jarvis_style_samples.py   # voice candidates; random each run, so back up models\voice-cache\jarvis\reference.wav
+training\qwen-tts\Scripts\python.exe tools\build_voice_cache.py --voice-dir models\voice-cache\jarvis --reference training\voice-samples\jarvis-style\ai_butler_1.wav --reference-text "Добрый день, сэр. Все системы работают в штатном режиме. Сейчас пятнадцать часов сорок минут. Позволю себе заметить, что вы не спали уже двадцать часов. Чем могу помочь?"
 uv run --no-sync python tools/check_voice_cache.py --fix   # Whisper check of every clip
 ```
 
