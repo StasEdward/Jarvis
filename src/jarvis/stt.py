@@ -9,28 +9,41 @@ import time
 from pathlib import Path
 
 import numpy as np
-from faster_whisper import WhisperModel
-
-from .config import SttConfig
 
 log = logging.getLogger(__name__)
 
 
 def _add_cuda_dll_dirs() -> None:
-    """On Windows, expose CUDA DLLs installed via the nvidia-* pip packages."""
+    """On Windows, expose CUDA DLLs installed via the nvidia-* pip packages.
+
+    The cuBLAS DLLs are loaded by full path up front: otherwise an older system CUDA
+    toolkit (e.g. CUDA_PATH pointing at v12.0) can win the DLL search, and its cuBLAS
+    has no int8 kernels for Blackwell GPUs (CUBLAS_STATUS_NOT_SUPPORTED).
+    """
     if sys.platform != "win32":
         return
     try:
         import nvidia  # type: ignore[import-not-found]
     except ImportError:
         return
+    import ctypes
+
     for base in nvidia.__path__:
         for bin_dir in Path(base).glob("*/bin"):
             os.add_dll_directory(str(bin_dir))
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+        for name in ("cublasLt64_12.dll", "cublas64_12.dll"):
+            dll = Path(base) / "cublas" / "bin" / name
+            if dll.exists():
+                ctypes.WinDLL(str(dll))
 
 
+# Must run before faster_whisper (ctranslate2) is imported.
 _add_cuda_dll_dirs()
+
+from faster_whisper import WhisperModel  # noqa: E402
+
+from .config import SttConfig  # noqa: E402
 
 
 class SpeechToText:
