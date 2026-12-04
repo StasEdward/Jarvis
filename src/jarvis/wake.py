@@ -27,6 +27,7 @@ class WakeWordDetector:
     """Thin wrapper over livekit-wakeword's ONNX model."""
 
     def __init__(self, cfg: WakeConfig):
+        import onnxruntime
         from livekit.wakeword import WakeWordModel
 
         self.cfg = cfg
@@ -35,7 +36,12 @@ class WakeWordDetector:
             raise FileNotFoundError(
                 f"Wake word model not found: {path}. Run: uv run jarvis-download-wakeword"
             )
-        self.model = WakeWordModel(models=[str(path)], sample_rate=16000)
+        # One thread: the model takes ~1 ms per 80 ms step. onnxruntime's default thread
+        # pool (one spinning thread per core) burned ~4.5 cores of CPU while idle.
+        opts = onnxruntime.SessionOptions()
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        self.model = WakeWordModel(models=[str(path)], sess_options=opts, sample_rate=16000)
         self.name = path.stem
         log.info("Wake word model %s loaded (threshold %.2f)", self.name, cfg.threshold)
 
