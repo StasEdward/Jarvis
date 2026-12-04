@@ -49,6 +49,10 @@ class SpeechToText:
         if self.cfg.device in ("auto", "cuda"):
             ct = "float16" if self.cfg.compute_type == "auto" else self.cfg.compute_type
             attempts.append(("cuda", ct))
+            if ct != "float16":
+                # int8 cuBLAS kernels can fail (CUBLAS_STATUS_NOT_SUPPORTED) while another
+                # process is warming up on the GPU; float16 on CUDA beats falling back to CPU.
+                attempts.append(("cuda", "float16"))
         if self.cfg.device in ("auto", "cpu"):
             # CPU has no float16 kernels: fall back to plain int8 for GPU-only types.
             ct = "int8" if self.cfg.compute_type in ("auto", "float16", "int8_float16") else self.cfg.compute_type
@@ -62,7 +66,7 @@ class SpeechToText:
                 log.info("STT model %s loaded on %s (%s)", self.cfg.model, device, compute_type)
                 return model
             except Exception as exc:  # noqa: BLE001 - try the next backend
-                log.warning("Could not load STT on %s: %s", device, exc)
+                log.warning("Could not load STT on %s (%s): %s", device, compute_type, exc)
                 last_error = exc
         raise RuntimeError(f"Failed to load STT model: {last_error}")
 
