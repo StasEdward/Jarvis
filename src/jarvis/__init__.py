@@ -73,6 +73,12 @@ def main() -> None:
 
     cfg = load_config()
     registry = CommandRegistry(cfg.commands, cfg.match_threshold)
+    stt = None
+    if not args.text:
+        # Load Whisper before the Qwen3-TTS server starts: its int8 cuBLAS kernels fail
+        # (CUBLAS_STATUS_NOT_SUPPORTED) while the server is warming up on the GPU.
+        stt = SpeechToText(cfg.stt)
+        stt.add_hotwords([p for c in registry.commands for p in c.phrases])
     tts = TextToSpeech(cfg.tts)
     agent = None
     if cfg.llm.enabled:
@@ -83,8 +89,6 @@ def main() -> None:
         if args.text:
             handle_text(args.text, registry, tts, agent)
             return
-        stt = SpeechToText(cfg.stt)
-        stt.add_hotwords([p for c in registry.commands for p in c.phrases])
         run_loop(cfg, stt, registry, tts, agent)
     finally:
         tts.close()  # stops the Qwen3-TTS server if Jarvis started it
