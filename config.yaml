@@ -32,7 +32,7 @@ stt:
   model: large-v3-turbo
   language: ru
   device: auto        # auto | cuda | cpu
-  compute_type: auto
+  compute_type: int8_float16   # same accuracy as float16 on our tests, 1.3 GB less VRAM (auto = float16)
   beam_size: 5
   # Words to bias recognition towards; command phrases below are added automatically.
   hotwords: "Джарвис громкость погромче потише выключи звук пауза следующий трек который час"

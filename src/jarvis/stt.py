@@ -50,7 +50,8 @@ class SpeechToText:
             ct = "float16" if self.cfg.compute_type == "auto" else self.cfg.compute_type
             attempts.append(("cuda", ct))
         if self.cfg.device in ("auto", "cpu"):
-            ct = "int8" if self.cfg.compute_type == "auto" else self.cfg.compute_type
+            # CPU has no float16 kernels: fall back to plain int8 for GPU-only types.
+            ct = "int8" if self.cfg.compute_type in ("auto", "float16", "int8_float16") else self.cfg.compute_type
             attempts.append(("cpu", ct))
         last_error: Exception | None = None
         for device, compute_type in attempts:
