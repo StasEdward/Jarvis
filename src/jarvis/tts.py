@@ -102,9 +102,12 @@ class TextToSpeech:
                 log.warning("Qwen3-TTS environment not found at %s; using Piper for live phrases", python)
                 return
             port = self.cfg.qwen_url.rstrip("/").rsplit(":", 1)[-1]
+            args = [str(python), str(script), "--voice-dir", str(_resolve(self.cfg.cache)), "--port", port]
+            if self.cfg.qwen_model:
+                args += ["--model", self.cfg.qwen_model]
             log_file = open(PROJECT_ROOT / "qwen_tts_server.log", "ab")
             self._server_proc = subprocess.Popen(
-                [str(python), str(script), "--voice-dir", str(_resolve(self.cfg.cache)), "--port", port],
+                args,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

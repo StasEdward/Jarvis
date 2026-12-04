@@ -34,10 +34,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--voice-dir", type=Path, default=DEFAULT_VOICE_DIR)
     parser.add_argument("--port", type=int, default=5002)
+    parser.add_argument("--model", help="Qwen3-TTS Base model id; default: the one in voice.json")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
-    voice = QwenVoice(args.voice_dir)
+    voice = QwenVoice(args.voice_dir, args.model)
+    log.info("Model: %s", voice.model_id)
     voice.synthesize(["Проверка."])  # warm-up
     lock = threading.Lock()  # one generation at a time on the GPU
 
