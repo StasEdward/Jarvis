@@ -180,6 +180,19 @@ sessions (the same controls as the volume flyout), so they work with any player 
 there (Yandex Music, Spotify, browsers). If nothing is open, "включи музыку" starts
 `music_app` from config.yaml and presses play when it is ready.
 
+## Internet
+
+- "Открой википедию", "открой сайт ynet" -> opens the site in the default browser.
+- "Найди в гугле котиков" -> opens a Google search page.
+- "Какой курс доллара?", "Кто такой ...?", "Какие новости?" -> searches and answers by voice
+  (says "Сейчас поищу." first; an answer takes about 4-10 s).
+
+Search engines, in order: Brave Search API if the `BRAVE_API_KEY` environment variable is set
+(reliable; about 1000 free queries a month), then the `ddgs` package (no key, but it scrapes
+search engines and sometimes finds nothing), then the Wikipedia API. Web text is given to the
+LLM only in a round without tools and is not kept in the chat history, so a page cannot make
+Jarvis do anything.
+
 ## Memory
 
 Jarvis keeps a journal of every conversation turn (what you said, which tool ran, what it

@@ -131,6 +131,13 @@ CASES = [
     ("переключись на телеграм", ("window", lambda a: a.get("action") == "switch" and a.get("name"))),
     ("закрой блокнот", ("close_app", has(name="notepad"))),
     ("открой пожалуйста калькулятор", ("rule:calculator", ANY)),
+    # Internet
+    ("какой сейчас курс доллара к шекелю", ("web_search", lambda a: "доллар" in a.get("query", "").lower())),
+    ("кто выиграл последний чемпионат мира по футболу", ("web_search", ANY)),
+    ("найди в интернете рецепт борща", (("web_search", "search_in_browser"), lambda a: "борщ" in a.get("query", "").lower())),
+    ("найди в гугле котиков", ("search_in_browser", lambda a: "кот" in a.get("query", "").lower())),
+    ("открой википедию", ("open_website", lambda a: "вики" in a.get("site", "").lower())),
+    ("открой сайт ynet", ("open_website", lambda a: "ynet" in a.get("site", "").lower())),
     # Memory
     ("запомни что ключи от гаража лежат в верхнем ящике",
      ("remember", lambda a: "ящик" in a.get("text", "").lower())),
@@ -224,3 +231,21 @@ def test_handle_text_writes_journal(tmp_path):
     out = memory.recall(period="today")
     assert "погромче" in out and "change_volume" in out, out
     assert "паспорт" not in out, out
+
+
+def test_web_answer(monkeypatch):
+    # Real LLM, fake search results; the answer must come from them, and the web text must not stay in history.
+    fake = "Результаты поиска в интернете:\nКурс доллара (bank.example): Сегодня 1 доллар США = 3,42 шекеля."
+    spy = Spy(real=("web_search",))
+    spy.agent.tools["web_search"].func = lambda query: (spy.calls.append(("web_search", {"query": query})), fake)[1]
+    calls, answer = spy.say("какой курс доллара к шекелю")
+    assert calls and calls[0][0] == "web_search", (calls, answer)
+    assert "три" in answer.lower() or "3" in answer, answer
+    assert all("3,42" not in str(m.get("content", "")) for m in spy.agent.history if m["role"] == "tool")
+
+
+def test_web_search_live():
+    from jarvis.web import web_search
+
+    out = web_search("столица Франции")
+    assert "Париж" in out, out[:500]

@@ -150,6 +150,8 @@ def main() -> None:
         memory = Memory(journal_days=cfg.memory_days, embedder=embedder)
         tools = build_tools(registry, timers, Weather(cfg.weather_city), cfg.music_app, memory)
         agent = LocalAgent(cfg.llm, tools, memory)
+        # Spoken in the background while the tool works; the answer waits for it (TextToSpeech lock).
+        agent.on_notice = lambda text: threading.Thread(target=tts.say, args=(text,), daemon=True).start()
         agent.preload()
 
     try:

@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "ddgs>=9.16.1",
     "faster-whisper>=1.2",
     "livekit-wakeword>=2.1",
     "numpy>=1.26",

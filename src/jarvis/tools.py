@@ -14,6 +14,7 @@ from typing import Any, Callable
 from .commands import CommandRegistry, execute
 from .desktop import window
 from .media import play_music
+from .web import open_website, search_in_browser, web_search
 from .phrases import time_text, volume_text
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,10 @@ class Tool:
     func: Callable[..., str]
     # The result is data for the LLM to answer from, not a ready phrase to speak.
     answer_from_result: bool = False
+    # The result comes from the internet: never kept in the chat history, where it could steer later tool calls.
+    untrusted: bool = False
+    # Said before a slow tool runs, so the user is not left in silence.
+    notice: str = ""
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -181,6 +186,30 @@ def build_tools(registry: CommandRegistry, timers=None, weather=None, music_app:
             "Turn music on: resume the current player, or start the music app if nothing is open.",
             {"type": "object", "properties": {}},
             lambda: play_music(music_app),
+        ),
+        Tool(
+            "open_website",
+            "Open a website in the browser by its name or address (YouTube, Википедия, почта, ynet.co.il ...).",
+            {"type": "object", "properties": {"site": {"type": "string", "description": "site name or address"}},
+             "required": ["site"]},
+            open_website,
+        ),
+        Tool(
+            "search_in_browser",
+            "Open a Google search page in the browser, when the user wants to SEE results (найди в гугле, покажи в браузере).",
+            {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            search_in_browser,
+        ),
+        Tool(
+            "web_search",
+            "Search the internet and answer by voice: facts, news, prices, exchange rates, sports results, "
+            "people, anything recent or that you do not know for sure.",
+            {"type": "object", "properties": {"query": {"type": "string", "description": "search query in Russian"}},
+             "required": ["query"]},
+            web_search,
+            answer_from_result=True,
+            untrusted=True,
+            notice="Сейчас поищу.",
         ),
         Tool("get_time", "Get the current local time.", {"type": "object", "properties": {}}, get_time),
         Tool("get_date", "Get today's date and weekday.", {"type": "object", "properties": {}}, get_date),
