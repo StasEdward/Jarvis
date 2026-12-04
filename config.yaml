@@ -46,6 +46,9 @@ tts:
   qwen_url: http://127.0.0.1:5002
   # faster-qwen3-tts env (CUDA graphs, ~0.6-1.3 s per sentence); training/qwen-tts also works, but slowly.
   qwen_python: training/fqtts/Scripts/python.exe
+  # Live voice model. 0.6B sounds the same to us and needs ~2 GB less VRAM than 1.7B
+  # (cached phrases stay as rendered). Empty = the model in voice.json.
+  qwen_model: Qwen/Qwen3-TTS-12Hz-0.6B-Base
   # Piper fallback while the server starts or if it is down.
   voice: ru_RU-denis-medium   # also: ru_RU-irina-medium, ru_RU-dmitri-medium, ru_RU-ruslan-medium
   voices_dir: models/piper

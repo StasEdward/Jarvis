@@ -27,9 +27,13 @@ class QwenVoice:
     (slower than real time, but supports batches for the cache builder).
     """
 
-    def __init__(self, voice_dir: Path = DEFAULT_VOICE_DIR):
+    def __init__(self, voice_dir: Path = DEFAULT_VOICE_DIR, model: str | None = None):
+        """model overrides voice.json, e.g. Qwen/Qwen3-TTS-12Hz-0.6B-Base to save ~2 GB of VRAM."""
         self.voice_dir = voice_dir
         meta = json.loads((voice_dir / "voice.json").read_text(encoding="utf-8"))
+        if model:
+            meta["model"] = model
+        self.model_id = meta["model"]
         self.ref = dict(ref_audio=str(voice_dir / meta["reference"]), ref_text=meta["reference_text"])
         try:
             from faster_qwen3_tts import FasterQwen3TTS

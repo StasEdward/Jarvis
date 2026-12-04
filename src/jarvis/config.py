@@ -47,6 +47,7 @@ class TtsConfig:
     qwen_server: bool = True
     qwen_url: str = "http://127.0.0.1:5002"
     qwen_python: str = "training/fqtts/Scripts/python.exe"
+    qwen_model: str = ""  # empty: the model from the voice cache's voice.json
 
 
 @dataclass
