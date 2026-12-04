@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -47,6 +48,55 @@ def _resolve(path: str) -> Path:
     return p if p.is_absolute() else PROJECT_ROOT / p
 
 
+_job = None
+
+
+def _kill_with_parent(proc: subprocess.Popen) -> None:
+    """Put the server in a Windows job that is killed when Jarvis exits in any way
+    (closed console window, crash, logoff), so it never keeps ~4 GB of VRAM for nothing."""
+    global _job
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BASIC_LIMIT(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class EXTENDED_LIMIT(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BASIC_LIMIT), ("IoInfo", IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    handle = wintypes.HANDLE(int(proc._handle))  # type: ignore[attr-defined]  # Windows Popen handle
+    try:
+        if _job is None:
+            job = kernel32.CreateJobObjectW(None, None)
+            info = EXTENDED_LIMIT()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                raise OSError(ctypes.get_last_error())
+            _job = job
+        if not kernel32.AssignProcessToJobObject(wintypes.HANDLE(_job), handle):
+            raise OSError(ctypes.get_last_error())
+    except OSError as exc:
+        log.warning("Could not tie the TTS server to Jarvis (it may outlive a crash): %s", exc)
+    finally:
+        # The process was created suspended so the venv launcher's child joins the job too.
+        ctypes.WinDLL("ntdll").NtResumeProcess(handle)
+
+
 class TextToSpeech:
     def __init__(self, cfg: TtsConfig):
         self.cfg = cfg
@@ -57,6 +107,7 @@ class TextToSpeech:
         self._server_proc: subprocess.Popen | None = None
         # Timers speak from their own thread: one sentence stream at a time.
         self._say_lock = threading.Lock()
+        self._interrupt = threading.Event()
         if not cfg.enabled:
             return
         self._load_cache()
@@ -112,8 +163,10 @@ class TextToSpeech:
                 args,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                # Suspended until it is in the kill-on-exit job (see _kill_with_parent).
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | (0x4 if sys.platform == "win32" else 0),
             )
+            _kill_with_parent(self._server_proc)
             log.info("Starting Qwen3-TTS server (pid %d), Piper speaks until it is ready", self._server_proc.pid)
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline and not self._server_alive():
@@ -179,14 +232,15 @@ class TextToSpeech:
                     leftover = b""
                     while True:
                         data = r.read(9600)  # 0.2 s of 24 kHz 16-bit audio
-                        if not data:
+                        if not data or self._interrupt.is_set():
                             break
                         data = leftover + data
                         cut = len(data) - len(data) % 2
                         leftover = data[cut:]
                         pcm = np.frombuffer(data[:cut], dtype="<i2").astype(np.float32) / 32768.0
                         out.write(pcm.reshape(-1, 1))
-                    out.write(np.zeros((int(rate * TAIL_SECONDS), 1), np.float32))  # see audio.TAIL_SECONDS
+                    if not self._interrupt.is_set():
+                        out.write(np.zeros((int(rate * TAIL_SECONDS), 1), np.float32))  # see audio.TAIL_SECONDS
             return True
         except urllib.error.HTTPError as exc:
             if exc.code == 501:
@@ -200,6 +254,13 @@ class TextToSpeech:
             self._server_ready = self._server_alive()
             return False
 
+    def interrupt(self) -> None:
+        """Stop speaking as soon as possible (called from another thread)."""
+        self._interrupt.set()
+
+    def reset_interrupt(self) -> None:
+        self._interrupt.clear()
+
     def say(self, text: str) -> None:
         if not text:
             return
@@ -211,15 +272,18 @@ class TextToSpeech:
         if not self.cfg.enabled:
             return
         for sentence in split_sentences(text):
+            if self._interrupt.is_set():
+                log.info("Speech interrupted")
+                return
             cached = self.cache.get(sentence)
             if cached is not None and cached.exists():
-                play(*decode_wav(str(cached)), self.cfg.output_device)
+                play(*decode_wav(str(cached)), self.cfg.output_device, stop=self._interrupt)
                 continue
             if self._stream_from_server(sentence):
                 continue
             result = self._from_server(sentence) or self._from_piper(sentence)
-            if result is not None:
-                play(result[0], result[1], self.cfg.output_device)
+            if result is not None and not self._interrupt.is_set():
+                play(result[0], result[1], self.cfg.output_device, stop=self._interrupt)
 
 
 def download_voice() -> None:

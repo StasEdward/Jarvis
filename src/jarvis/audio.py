@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import threading
 
 import numpy as np
 import sounddevice as sd
@@ -158,12 +159,23 @@ def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
 TAIL_SECONDS = 0.3
 
 
-def play(audio: np.ndarray, sample_rate: int, output_device: str = "", wait: bool = True) -> None:
+def play(audio: np.ndarray, sample_rate: int, output_device: str = "", wait: bool = True,
+         stop: threading.Event | None = None, tail: bool = True) -> None:
+    """Play a sound; with `stop`, playback ends early as soon as the event is set."""
     device = find_device(output_device, "output")
-    audio = np.concatenate([audio.astype(np.float32), np.zeros(int(sample_rate * TAIL_SECONDS), np.float32)])
+    if tail:
+        audio = np.concatenate([audio.astype(np.float32), np.zeros(int(sample_rate * TAIL_SECONDS), np.float32)])
     sd.play(audio, sample_rate, device=device)
-    if wait:
+    if not wait:
+        return
+    if stop is None:
         sd.wait()
+        return
+    stream = sd.get_stream()
+    while stream.active:
+        if stop.wait(0.03):
+            sd.stop()
+            return
 
 
 def beep(output_device: str = "", freq: float = 880.0, seconds: float = 0.12) -> None:
@@ -171,4 +183,4 @@ def beep(output_device: str = "", freq: float = 880.0, seconds: float = 0.12) ->
     rate = 24000
     t = np.arange(int(rate * seconds)) / rate
     tone = 0.2 * np.sin(2 * np.pi * freq * t) * np.hanning(t.size)
-    play(tone.astype(np.float32), rate, output_device, wait=True)
+    play(tone.astype(np.float32), rate, output_device, wait=True, tail=False)

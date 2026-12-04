@@ -110,8 +110,10 @@ class UtteranceCollector:
         self.max_samples = int(max_seconds * 16000)
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, timeout: float | None = None) -> None:
+        """Start a new utterance; `timeout` overrides no_speech_timeout (seconds)."""
         self.vad.reset()
+        self._timeout = timeout if timeout is not None else self.cfg.no_speech_timeout
         self._chunks: list[np.ndarray] = []
         self._samples = 0
         self._speech_ms = 0
@@ -132,7 +134,7 @@ class UtteranceCollector:
                 self._waited_ms += 32
         done = (
             (self._speech_ms >= 150 and self._silence_ms >= self.cfg.silence_ms)
-            or (self._speech_ms == 0 and self._waited_ms >= self.cfg.no_speech_timeout * 1000)
+            or (self._speech_ms == 0 and self._waited_ms >= self._timeout * 1000)
             or self._samples >= self.max_samples
         )
         if not done:

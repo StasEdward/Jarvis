@@ -18,6 +18,7 @@ wake:
   silence_ms: 800         # silence that ends a command
   no_speech_timeout: 5    # seconds to wait for a command after the wake word
   beep: true              # short tone when the wake word is heard
+  follow_up_seconds: 4    # listen this long after an answer for a follow-up without the wake word (0 = off)
 
 audio:
   # Part of the microphone name as shown by: uv run jarvis --list-devices

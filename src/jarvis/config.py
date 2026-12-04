@@ -61,6 +61,8 @@ class WakeConfig:
     silence_ms: int = 800
     # Give up if nothing is said this many seconds after the wake word.
     no_speech_timeout: float = 5.0
+    # After an answer, keep listening this many seconds for a follow-up without the wake word (0 = off).
+    follow_up_seconds: float = 4.0
     beep: bool = True
 
 

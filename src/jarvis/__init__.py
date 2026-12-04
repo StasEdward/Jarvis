@@ -105,6 +105,7 @@ def main() -> None:
         from .weather import Weather
 
         def announce(text: str) -> None:
+            tts.reset_interrupt()
             if cfg.wake.beep:
                 beep(cfg.tts.output_device)
             tts.say(text)
@@ -127,7 +128,11 @@ def main() -> None:
 
 
 def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeech, agent=None, tray=None) -> None:
-    """Main loop: wake word or push-to-talk -> speech recognition -> command."""
+    """Main loop: wake word or push-to-talk -> speech recognition -> command.
+
+    Commands run in a worker thread so the microphone keeps being read while Jarvis
+    thinks and speaks: saying the wake word (or pressing the hotkey) interrupts him.
+    """
     detector = None
     collector = None
     if cfg.wake.enabled:
@@ -166,59 +171,117 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
     ptt_chunks: list[np.ndarray] = []
     max_ptt = int(cfg.audio.max_seconds * 16000 / BLOCK_SAMPLES)
     listening = False  # collecting a command after the wake word
+    follow_up = False  # listening without the wake word right after an answer
     peak = 0.0  # highest wake score in the current burst (for near-miss logging)
+    worker: threading.Thread | None = None
+    results: queue.Queue[bool] = queue.Queue()
+    interrupted = False  # the user cut Jarvis off; listen for the new command afterwards
 
     def show(state: str) -> None:
         if tray is not None:
             tray.set_state(state)
 
-    def process(audio: np.ndarray) -> bool:
-        """Transcribe and handle a command. Returns True if Jarvis should keep listening."""
+    def process(audio: np.ndarray) -> None:
+        """Transcribe and handle a command (worker thread). Puts keep_listening into results."""
+        keep_listening = False
+        try:
+            tts.reset_interrupt()
+            raw = stt.transcribe(audio)
+            text = strip_wake_phrase(raw, cfg.wake.phrase)
+            print(f"You: {raw}")
+            keep_listening = bool(raw) and not text
+            if keep_listening:
+                # Only the wake word was heard ("Джарвис" ... pause): ask for the command.
+                tts.say("Слушаю.")
+            elif raw:
+                handle_text(text, registry, tts, agent)
+        except Exception:  # noqa: BLE001 - a failed command must not stop the main loop
+            log.exception("Command failed")
+        finally:
+            results.put(keep_listening)
+
+    def start(audio: np.ndarray) -> None:
+        nonlocal worker
         show("busy")
-        raw = stt.transcribe(audio)
-        text = strip_wake_phrase(raw, cfg.wake.phrase)
-        print(f"You: {raw}")
-        keep_listening = bool(raw) and not text
-        if keep_listening:
-            # Only the wake word was heard ("Джарвис" ... pause): ask for the command.
-            tts.say("Слушаю.")
-        else:
-            handle_text(text, registry, tts, agent)
-        # Ignore whatever the mic heard while we were busy (including our own voice).
-        mic.flush()
-        if detector:
-            detector.reset()
-        show("listening" if keep_listening else "idle")
-        return keep_listening
+        worker = threading.Thread(target=process, args=(audio,), daemon=True)
+        worker.start()
+
+    def start_listening(timeout: float | None = None, beep_first: bool = True) -> None:
+        nonlocal listening
+        if beep_first and cfg.wake.beep:
+            beep(cfg.tts.output_device)
+            mic.flush()  # do not record the beep
+        collector.reset(timeout)
+        listening = True
+        show("listening")
+        print("Listening...")
 
     try:
         while tray is None or not tray.quit.is_set():
             try:
                 block = mic.blocks.get(timeout=0.5)
             except queue.Empty:
+                block = None
+
+            # A finished command: decide what to listen for next.
+            if worker is not None and not worker.is_alive():
+                worker = None
+                keep_listening = results.get()
+                if detector:
+                    detector.reset()
+                if detector is None:
+                    show("idle")
+                elif interrupted or keep_listening:
+                    start_listening(beep_first=interrupted)
+                elif cfg.wake.follow_up_seconds > 0:
+                    # Let the user ask a follow-up question without the wake word.
+                    follow_up = True
+                    start_listening(cfg.wake.follow_up_seconds, beep_first=False)
+                else:
+                    show("idle")
+                interrupted = False
+
+            if block is None:
                 continue
             if tray is not None and tray.muted.is_set():
                 # Muted from the tray: drop audio and forget any half-heard command.
                 ptt_chunks = []
                 if listening or peak:
-                    listening = False
+                    listening = follow_up = False
                     peak = 0.0
                     if detector:
                         detector.reset()
+                    show("idle")
+                continue
+
+            if worker is not None:
+                # Busy thinking or speaking: only watch for an interruption.
+                if ptt_down.is_set() and not interrupted:
+                    interrupted = True
+                    tts.interrupt()
+                    log.info("Interrupted with the hotkey")
+                elif detector is not None and not interrupted:
+                    if detector.process(block) >= cfg.wake.threshold:
+                        interrupted = True
+                        tts.interrupt()
+                        detector.reset()
+                        log.info("Interrupted with the wake word")
                 continue
 
             # Push-to-talk has priority over the wake word.
             if ptt_down.is_set() or ptt_chunks:
                 if ptt_down.is_set() and len(ptt_chunks) < max_ptt:
                     if not ptt_chunks:
+                        tts.interrupt()  # e.g. stop a timer announcement
+                        listening = follow_up = False
                         show("listening")
                         print("Listening... (release the key to stop)")
                     ptt_chunks.append(block)
                     continue
                 audio = np.concatenate(ptt_chunks)
                 ptt_chunks = []
-                listening = False
-                process(audio)
+                listening = follow_up = False
+                start(audio)
                 continue
 
             if detector is None:
@@ -226,19 +289,20 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
 
             if listening:
                 utterance = collector.feed(block)
-                if utterance is None:
+                if utterance is not None:
+                    listening = False
+                    was_follow_up, follow_up = follow_up, False
+                    if utterance.had_speech:
+                        start(utterance.audio)
+                    else:
+                        if not was_follow_up:
+                            print("(no command heard)")
+                        detector.reset()
+                        show("idle")
                     continue
-                listening = False
-                if utterance.had_speech:
-                    if process(utterance.audio) and collector is not None:
-                        collector.reset()
-                        listening = True
-                        print("Listening...")
-                else:
-                    print("(no command heard)")
-                    detector.reset()
-                    show("idle")
-                continue
+                if not follow_up:
+                    continue
+                # In follow-up mode the wake word still works (and restarts listening).
 
             score = detector.process(block)
             if score > peak:
@@ -250,17 +314,14 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
                 peak = 0.0
             if score >= cfg.wake.threshold:
                 peak = 0.0
+                follow_up = False
                 log.info("Wake word detected (score %.2f)", score)
                 detector.reset()
-                if cfg.wake.beep:
-                    beep(cfg.tts.output_device)
-                mic.flush()
-                collector.reset()
-                listening = True
-                show("listening")
-                print("Listening...")
+                tts.interrupt()  # e.g. stop a timer announcement
+                start_listening()
     except KeyboardInterrupt:
         print("Bye.")
     finally:
+        tts.interrupt()
         listener.stop()
         mic.stop()

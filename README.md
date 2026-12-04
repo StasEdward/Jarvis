@@ -72,6 +72,15 @@ uv run jarvis --remove-autostart
 The tray menu has *Mute microphone*, *Open log* (`jarvis.log`) and *Quit Jarvis*.
 Only one Jarvis runs at a time: a second start exits with a message.
 
+## Conversation
+
+- **Interrupt:** say "Джарвис" (or press the hotkey) while Jarvis is talking: he stops and listens
+  for the new command. Works for timer announcements too.
+- **Follow-up:** for `wake.follow_up_seconds` (default 4 s) after an answer Jarvis keeps listening, so a
+  follow-up question needs no wake word. Set it to 0 if other voices in the room trigger it.
+- The Qwen3-TTS server runs in a Windows job tied to Jarvis: it exits with Jarvis even if the console
+  window is closed or Jarvis crashes.
+
 ## Timers, reminders, weather, windows
 
 Handled by the local LLM through whitelisted tools:
