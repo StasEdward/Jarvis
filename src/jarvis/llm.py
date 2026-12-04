@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime
@@ -25,7 +26,17 @@ SYSTEM_PROMPT = (
     "Отвечай только по-русски, коротко, одной-двумя фразами, без markdown и эмодзи: "
     "твой ответ будет прочитан вслух. "
     "Время и дату никогда не называй по памяти: используй инструменты get_time и get_date. "
-    "Погоду узнавай только инструментом get_weather."
+    "Погоду узнавай только инструментом get_weather. "
+    "Если пользователь уточняет прошлый запрос (например «а завтра?»), снова вызови инструмент с новыми параметрами. "
+    "Никогда не говори, что выполнил действие, и не называй погоду или время, если не вызвал инструмент."
+)
+
+
+# Short answers that report an action as done; only valid after a real tool call.
+_CLAIMS_ACTION = re.compile(
+    r"\b(готово|сделано|сделал|поставил[аи]?|включил|выключил|открыл|закрыл|открываю|закрываю|"
+    r"включаю|выключаю|ставлю|на паузе|переключил|свернул|развернул)\b",
+    re.IGNORECASE,
 )
 
 
@@ -122,8 +133,25 @@ class LocalAgent:
             answer = " ".join(r for r in replies if r) or "Готово."
         else:
             answer = (msg.get("content") or "").strip() or "Не понял."
+            sentences = re.split(r"(?<=[.!?])\s+", answer)
+            if any(_CLAIMS_ACTION.search(x) and len(x.split()) <= 8 for x in sentences):
+                # The model said it did something without calling a tool (seen on garbled speech).
+                log.warning("LLM claimed an action without a tool call: %r", answer)
+                answer = "Не понял, повторите, пожалуйста."
 
         log.info("LLM %.2fs: %d tool call(s), answer %r", time.perf_counter() - started, len(calls), answer)
-        self.history += [user, {"role": "assistant", "content": answer}]
+        if calls:
+            # Keep the real tool calls and results, so for follow-ups the model sees that
+            # answers came from tools (otherwise it starts inventing weather from memory).
+            self.history += [user, {"role": "assistant", "content": "", "tool_calls": calls}]
+            self.history += [
+                {"role": "tool", "content": r, "tool_name": c.get("function", {}).get("name", "")}
+                for c, r in zip(calls, replies)
+            ]
+        else:
+            self.history += [user, {"role": "assistant", "content": answer}]
         self.history = self.history[-self.cfg.max_history:]
+        # Never start the history with orphaned tool messages.
+        while self.history and self.history[0]["role"] != "user":
+            self.history.pop(0)
         return answer

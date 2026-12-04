@@ -76,7 +76,7 @@ class LlmConfig:
     temperature: float = 0.2
     # Forget the conversation after this many seconds of silence.
     memory_seconds: int = 120
-    max_history: int = 8
+    max_history: int = 12
     timeout: float = 60.0
 
 

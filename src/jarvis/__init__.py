@@ -22,6 +22,12 @@ from .wake import StreamingVad, UtteranceCollector, WakeWordDetector
 
 log = logging.getLogger("jarvis")
 
+# Saying one of these ends the conversation quietly.
+CANCEL = {"не надо", "отмена", "стоп", "хватит", "ничего", "забудь", "неважно", "все", "никак", "нет спасибо"}
+THANKS = {"спасибо", "спасибо большое", "благодарю", "спасибо джарвис"}
+# Heard in the follow-up window, these are noise, not a question.
+FILLERS = {"и", "а", "э", "ээ", "м", "мм", "ну", "че", "что", "так", "вот", "ой", "ага", "угу", "ок", "хм"}
+
 
 def parse_key(name: str):
     """Turn a config string like "f9" or "ctrl_r" into a pynput key."""
@@ -174,36 +180,48 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
     follow_up = False  # listening without the wake word right after an answer
     peak = 0.0  # highest wake score in the current burst (for near-miss logging)
     worker: threading.Thread | None = None
-    results: queue.Queue[bool] = queue.Queue()
+    results: queue.Queue[str] = queue.Queue()
     interrupted = False  # the user cut Jarvis off; listen for the new command afterwards
 
     def show(state: str) -> None:
         if tray is not None:
             tray.set_state(state)
 
-    def process(audio: np.ndarray) -> None:
-        """Transcribe and handle a command (worker thread). Puts keep_listening into results."""
-        keep_listening = False
+    def process(audio: np.ndarray, from_follow_up: bool) -> None:
+        """Transcribe and handle a command (worker thread).
+
+        Puts what to do next into results: "listen" (wait for the command), "follow"
+        (open the follow-up window) or "idle".
+        """
+        next_state = "idle"
         try:
             tts.reset_interrupt()
             raw = stt.transcribe(audio)
             text = strip_wake_phrase(raw, cfg.wake.phrase)
             print(f"You: {raw}")
-            keep_listening = bool(raw) and not text
-            if keep_listening:
+            norm = normalize(text)
+            if raw and not text:
                 # Only the wake word was heard ("Джарвис" ... pause): ask for the command.
                 tts.say("Слушаю.")
-            elif raw:
+                next_state = "listen"
+            elif not norm or (from_follow_up and (norm in FILLERS or len(norm) < 3)):
+                log.info("Ignored %r", raw)  # noise in the follow-up window
+            elif norm in CANCEL:
+                log.info("Conversation cancelled by %r", raw)
+            elif norm in THANKS:
+                tts.say("Всегда пожалуйста.")
+            else:
                 handle_text(text, registry, tts, agent)
+                next_state = "follow"
         except Exception:  # noqa: BLE001 - a failed command must not stop the main loop
             log.exception("Command failed")
         finally:
-            results.put(keep_listening)
+            results.put(next_state)
 
-    def start(audio: np.ndarray) -> None:
+    def start(audio: np.ndarray, from_follow_up: bool = False) -> None:
         nonlocal worker
         show("busy")
-        worker = threading.Thread(target=process, args=(audio,), daemon=True)
+        worker = threading.Thread(target=process, args=(audio, from_follow_up), daemon=True)
         worker.start()
 
     def start_listening(timeout: float | None = None, beep_first: bool = True) -> None:
@@ -226,14 +244,14 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
             # A finished command: decide what to listen for next.
             if worker is not None and not worker.is_alive():
                 worker = None
-                keep_listening = results.get()
+                next_state = results.get()
                 if detector:
                     detector.reset()
                 if detector is None:
                     show("idle")
-                elif interrupted or keep_listening:
+                elif interrupted or next_state == "listen":
                     start_listening(beep_first=interrupted)
-                elif cfg.wake.follow_up_seconds > 0:
+                elif next_state == "follow" and cfg.wake.follow_up_seconds > 0:
                     # Let the user ask a follow-up question without the wake word.
                     follow_up = True
                     start_listening(cfg.wake.follow_up_seconds, beep_first=False)
@@ -293,7 +311,7 @@ def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeec
                     listening = False
                     was_follow_up, follow_up = follow_up, False
                     if utterance.had_speech:
-                        start(utterance.audio)
+                        start(utterance.audio, from_follow_up=was_follow_up)
                     else:
                         if not was_follow_up:
                             print("(no command heard)")
