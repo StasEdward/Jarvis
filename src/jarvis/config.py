@@ -41,6 +41,12 @@ class TtsConfig:
     voice: str = "ru_RU-irina-medium"
     voices_dir: str = "models/piper"
     output_device: str = ""
+    # Pre-rendered Qwen3-TTS phrases (tools/build_voice_cache.py); empty = none.
+    cache: str = "models/voice-cache/butler"
+    # Speak other text in the same voice via tools/qwen_tts_server.py (~4 s per short sentence).
+    qwen_server: bool = True
+    qwen_url: str = "http://127.0.0.1:5002"
+    qwen_python: str = "training/qwen-tts/Scripts/python.exe"
 
 
 @dataclass

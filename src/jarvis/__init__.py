@@ -79,13 +79,15 @@ def main() -> None:
         agent = LocalAgent(cfg.llm, build_tools(registry))
         agent.preload()
 
-    if args.text:
-        handle_text(args.text, registry, tts, agent)
-        return
-
-    stt = SpeechToText(cfg.stt)
-    stt.add_hotwords([p for c in registry.commands for p in c.phrases])
-    run_loop(cfg, stt, registry, tts, agent)
+    try:
+        if args.text:
+            handle_text(args.text, registry, tts, agent)
+            return
+        stt = SpeechToText(cfg.stt)
+        stt.add_hotwords([p for c in registry.commands for p in c.phrases])
+        run_loop(cfg, stt, registry, tts, agent)
+    finally:
+        tts.close()  # stops the Qwen3-TTS server if Jarvis started it
 
 
 def run_loop(cfg, stt: SpeechToText, registry: CommandRegistry, tts: TextToSpeech, agent=None) -> None:

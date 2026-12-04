@@ -1,8 +1,24 @@
-"""Offline text-to-speech using Piper."""
+"""Text-to-speech: pre-rendered Qwen3-TTS phrases, a live Qwen3-TTS server, Piper fallback.
+
+Order for every sentence:
+  1. the voice cache (models/voice-cache/<voice>/index.json) - instant;
+  2. the local Qwen3-TTS server (tools/qwen_tts_server.py) - same voice, ~4 s per short sentence;
+  3. Piper - instant, different voice; used while the server is starting or down.
+"""
 
 from __future__ import annotations
 
+import io
+import json
 import logging
+import re
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -12,51 +28,155 @@ from .config import PROJECT_ROOT, TtsConfig
 
 log = logging.getLogger(__name__)
 
+# Split after . ! ? followed by a space, keeping the punctuation with the sentence.
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENTENCE_END.split(text.strip()) if s.strip()]
+
+
+def decode_wav(source) -> tuple[np.ndarray, int]:
+    with wave.open(source, "rb") as w:
+        rate = w.getframerate()
+        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    return pcm.astype(np.float32) / 32768.0, rate
+
+
+def _resolve(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else PROJECT_ROOT / p
+
 
 class TextToSpeech:
     def __init__(self, cfg: TtsConfig):
         self.cfg = cfg
         self.voice = None
+        self.cache: dict[str, Path] = {}
+        self._server_ready = False
+        self._server_proc: subprocess.Popen | None = None
         if not cfg.enabled:
             return
-        model_path = self._voices_dir() / f"{cfg.voice}.onnx"
+        self._load_cache()
+        self._load_piper()
+        if cfg.qwen_server:
+            threading.Thread(target=self._start_server, daemon=True).start()
+
+    # --- setup -----------------------------------------------------------------
+
+    def _load_cache(self) -> None:
+        if not self.cfg.cache:
+            return
+        voice_dir = _resolve(self.cfg.cache)
+        index = voice_dir / "index.json"
+        if not index.exists():
+            log.warning("Voice cache not found at %s (build it with tools/build_voice_cache.py)", index)
+            return
+        entries = json.loads(index.read_text(encoding="utf-8"))
+        self.cache = {text: voice_dir / name for text, name in entries.items()}
+        log.info("Voice cache: %d phrases", len(self.cache))
+
+    def _load_piper(self) -> None:
+        model_path = _resolve(self.cfg.voices_dir) / f"{self.cfg.voice}.onnx"
         if not model_path.exists():
-            log.warning(
-                "Piper voice not found at %s. Run: uv run jarvis-download-voice", model_path
-            )
+            log.warning("Piper voice not found at %s. Run: uv run jarvis-download-voice", model_path)
             return
         from piper import PiperVoice
 
         self.voice = PiperVoice.load(model_path)
-        log.info("TTS voice %s loaded", cfg.voice)
+        log.info("Piper fallback voice %s loaded", self.cfg.voice)
 
-    def _voices_dir(self) -> Path:
-        path = Path(self.cfg.voices_dir)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+    def _server_alive(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self.cfg.qwen_url}/health", timeout=1) as r:
+                return r.status == 200
+        except (urllib.error.URLError, OSError):
+            return False
+
+    def _start_server(self) -> None:
+        """Start tools/qwen_tts_server.py in its own environment unless it already runs."""
+        if not self._server_alive():
+            python = _resolve(self.cfg.qwen_python)
+            script = PROJECT_ROOT / "tools" / "qwen_tts_server.py"
+            if not python.exists():
+                log.warning("Qwen3-TTS environment not found at %s; using Piper for live phrases", python)
+                return
+            port = self.cfg.qwen_url.rstrip("/").rsplit(":", 1)[-1]
+            log_file = open(PROJECT_ROOT / "qwen_tts_server.log", "ab")
+            self._server_proc = subprocess.Popen(
+                [str(python), str(script), "--voice-dir", str(_resolve(self.cfg.cache)), "--port", port],
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            log.info("Starting Qwen3-TTS server (pid %d), Piper speaks until it is ready", self._server_proc.pid)
+            deadline = time.monotonic() + 300
+            while time.monotonic() < deadline and not self._server_alive():
+                if self._server_proc.poll() is not None:
+                    log.warning("Qwen3-TTS server exited; see qwen_tts_server.log")
+                    return
+                time.sleep(2)
+        self._server_ready = self._server_alive()
+        log.info("Qwen3-TTS server %s", "ready" if self._server_ready else "did not start in time")
+
+    def close(self) -> None:
+        if self._server_proc and self._server_proc.poll() is None:
+            self._server_proc.terminate()
+
+    # --- synthesis ---------------------------------------------------------------
+
+    def _from_server(self, sentence: str) -> tuple[np.ndarray, int] | None:
+        if not self._server_ready:
+            return None
+        req = urllib.request.Request(
+            f"{self.cfg.qwen_url}/synthesize",
+            data=json.dumps({"text": sentence}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return decode_wav(io.BytesIO(r.read()))
+        except (urllib.error.URLError, OSError, wave.Error) as exc:
+            log.warning("Qwen3-TTS server failed (%s); falling back to Piper", exc)
+            self._server_ready = self._server_alive()
+            return None
+
+    def _from_piper(self, sentence: str) -> tuple[np.ndarray, int] | None:
+        if self.voice is None:
+            return None
+        chunks = list(self.voice.synthesize(sentence))
+        if not chunks:
+            return None
+        return np.concatenate([c.audio_float_array for c in chunks]), chunks[0].sample_rate
+
+    def render(self, sentence: str) -> tuple[np.ndarray, int] | None:
+        cached = self.cache.get(sentence)
+        if cached is not None and cached.exists():
+            return decode_wav(str(cached))
+        return self._from_server(sentence) or self._from_piper(sentence)
 
     def say(self, text: str) -> None:
         if not text:
             return
         print(f"Jarvis: {text}")
-        if self.voice is None:
+        if not self.cfg.enabled:
             return
-        chunks = list(self.voice.synthesize(text))
-        if not chunks:
-            return
-        audio = np.concatenate([c.audio_float_array for c in chunks])
-        play(audio, chunks[0].sample_rate, self.cfg.output_device)
+        # One worker renders the sentences in order while the previous one is playing.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for future in [pool.submit(self.render, s) for s in split_sentences(text)]:
+                result = future.result()
+                if result is not None:
+                    play(result[0], result[1], self.cfg.output_device)
 
 
 def download_voice() -> None:
     """Console entry point: download the configured Piper voice (needs internet once)."""
-    import subprocess
     import sys
 
     from .config import load_config
 
     cfg = load_config().tts
-    target = Path(cfg.voices_dir)
-    target = target if target.is_absolute() else PROJECT_ROOT / target
+    target = _resolve(cfg.voices_dir)
     target.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [sys.executable, "-m", "piper.download_voices", "--download-dir", str(target), cfg.voice],
